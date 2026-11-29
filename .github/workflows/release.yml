@@ -26,7 +26,7 @@ concurrency:
 env:
   RELEASE_SHA: ${{ inputs.sha }}
   RELEASE_VERSION: ${{ inputs.version }}
-  ARCHIVE_DIR: ${{ github.workspace }}/../release-archives
+  ARCHIVE_DIR: ${{ github.workspace }}-release-archives
 
 jobs:
   check:
@@ -77,16 +77,40 @@ jobs:
       - id: upload
         name: Keep the smoke-tested archives
         if: matrix.node == 22
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ github.run_attempt }}
           path: ${{ env.ARCHIVE_DIR }}/*.tgz
           if-no-files-found: error
           retention-days: 7
 
+  verify-archives:
+    needs: check
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # An empty artifact-ids input would download every artifact in the run.
+      - name: Require the Node 22 artifact ID
+        env:
+          ARTIFACT_ID: ${{ needs.check.outputs.artifact }}
+        run: '[[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]'
+      - &download-archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.check.outputs.artifact }}
+          path: ${{ env.ARCHIVE_DIR }}
+          merge-multiple: true
+      - name: Verify both downloaded tarballs against the Node 22 digests
+        working-directory: ${{ env.ARCHIVE_DIR }}
+        env:
+          SDK_SHA512: ${{ needs.check.outputs.sdk }}
+          MCP_SHA512: ${{ needs.check.outputs.mcp }}
+        run: printf '%s  sdk.tgz\n%s  mcp.tgz\n' "$SDK_SHA512" "$MCP_SHA512" | sha512sum --check --strict
+
   publish:
     if: inputs.publish && github.ref == 'refs/heads/main' && github.sha == inputs.sha
-    needs: check
+    needs: [check, verify-archives]
     environment: npm-release
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -105,11 +129,7 @@ jobs:
           # Ships npm >= 11.5.1 for trusted publishing; no tool installation with OIDC.
           node-version: '24.14.0'
           package-manager-cache: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          artifact-ids: ${{ needs.check.outputs.artifact }}
-          path: ${{ env.ARCHIVE_DIR }}
-          merge-multiple: true
+      - *download-archives
       - name: Publish verified archives in order and read back their provenance
         env:
           RELEASE_CONFIRMED: ${{ inputs.publish }}
