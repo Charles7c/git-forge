@@ -11,6 +11,7 @@
 
 ### Changed
 
+- `createLabel` and `ensureLabel` intentionally reject some names that 0.2.0 accepted, such as `price%25off` and `format: %2F`, with `INVALID_ARGUMENT` before any HTTP request. This keeps new labels manageable by name; ordinary spaces, `/`, `?` and internal `#` are still allowed.
 - `updateIssue` / `git_update_issue` support Gitee `progressing` and explicit GitHub close reasons without broadening normalized Issue state. Label updates target existing repository labels, check the actual result, and refuse ambiguous native CSV inputs. See the [Hub contract and compatibility matrix](./docs/issue-updates.md).
 - 工单状态写入按平台区分：Gitee 可写进行中，GitHub 可在关闭时指定原因，AtomGit 保留原编号和标题。未传标签不会清空；目标标签不符不会报告成功。MCP 仍为 39 个工具。
 
