@@ -35,7 +35,23 @@ it.each(['GITKIT_READONLY', 'GIT_FORGE_READONLY'])(
         },
         {
           path: `${repoPath}/issues/comments/8`,
-          body: { id: 8, body: 'stdio comment', created_at: '2026-01-01T00:00:00Z' },
+          body: {
+            id: 8,
+            body: 'stdio comment',
+            created_at: '2026-01-01T00:00:00Z',
+            issue_url: `https://api.github.com${repoPath}/issues/9`,
+          },
+        },
+        {
+          path: `${repoPath}/issues/9`,
+          body: {
+            number: 9,
+            id: 109,
+            url: `https://api.github.com${repoPath}/issues/9`,
+            title: 'stdio pull',
+            state: 'open',
+            pull_request: { url: `https://api.github.com${repoPath}/pulls/9` },
+          },
         },
       ],
       async (origin, requests) => {

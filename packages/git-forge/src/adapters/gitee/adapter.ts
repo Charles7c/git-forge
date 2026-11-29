@@ -1,3 +1,4 @@
+import { requireCompleted, requirePullEdits } from '../write-confirmation.js';
 /**
  * Gitee adapter: endpoint assembly plus Gitee-specific semantics.
  *
@@ -16,6 +17,7 @@
  *   be decided from the status code.
  */
 import { deleteResource } from '../delete-resource.js';
+import { pullConversationRows } from '../comment-identity.js';
 import { commentResource } from '../comment-resource.js';
 import { selectIssueRows } from '../issues.js';
 import { labelKeyOf, namedLabelPath, requireLabel, selectLabelRows } from '../labels.js';
@@ -339,12 +341,14 @@ class GiteeAdapter
   async getPullRequest(
     ctx: AdapterCtx,
     params: WithProvider<GetPullRequestParams>,
+    edits?: UpdatePullRequestParams,
   ): Promise<PullRequest> {
     const response = await ctx.http.request<unknown>({
       method: 'GET',
       path: `${REPO_PATH}/pulls/{number}`,
       pathParams: { ...repoParams(params.owner, params.repo), number: String(params.number) },
     });
+    if (edits) requirePullEdits(ctx.http, response, edits);
     return pullFromResponse(mapPullRequest, ctx, params, response, {
       expectedNumber: params.number,
     });
@@ -380,7 +384,9 @@ class GiteeAdapter
       paramsIn: 'form',
       body: { title: params.title, body: params.body, state: params.state },
     });
-    if (response.status === 204) return this.getPullRequest(ctx, params);
+    requireCompleted(ctx.http, response);
+    if (response.status === 204) return this.getPullRequest(ctx, params, params);
+    requirePullEdits(ctx.http, response, params);
     return pullFromResponse(mapPullRequest, ctx, params, response, {
       expectedNumber: params.number,
     });
@@ -418,7 +424,8 @@ class GiteeAdapter
       params.number,
     );
     // Gitee serves pull-request discussions from their own endpoint.
-    return this.listComments(ctx, params, `${REPO_PATH}/pulls/{number}/comments`, parentUrl);
+    const rows = await pullConversationRows(ctx, params);
+    return rows.map((row) => mapComment(params.owner, params.repo, row, parentUrl));
   }
 
   async createPullRequestComment(
@@ -663,9 +670,17 @@ class GiteeAdapter
   /* Label                                                                  */
   /* ---------------------------------------------------------------------- */
 
-  async getLabel(ctx: AdapterCtx, params: WithProvider<GetLabelParams>): Promise<Label> {
+  async getLabel(
+    ctx: AdapterCtx,
+    params: WithProvider<GetLabelParams>,
+    edits?: UpdateLabelParams,
+  ): Promise<Label> {
     const response = await ctx.http.request({ method: 'GET', ...namedLabelPath(params) });
-    return mapLabel(params.owner, params.repo, requireLabel(ctx.http, response, params.name));
+    return mapLabel(
+      params.owner,
+      params.repo,
+      requireLabel(ctx.http, response, params.name, edits),
+    );
   }
 
   async updateLabel(ctx: AdapterCtx, params: WithProvider<UpdateLabelParams>): Promise<Label> {
@@ -680,12 +695,13 @@ class GiteeAdapter
         color: params.color === undefined ? undefined : labelColorForGitee(params.color),
       },
     });
+    requireCompleted(ctx.http, response);
     if (response.status === 204)
-      return this.getLabel(ctx, { ...params, name: params.newName ?? params.name });
+      return this.getLabel(ctx, { ...params, name: params.newName ?? params.name }, params);
     return mapLabel(
       params.owner,
       params.repo,
-      requireLabel(ctx.http, response, params.newName ?? params.name),
+      requireLabel(ctx.http, response, params.newName ?? params.name, params),
     );
   }
 

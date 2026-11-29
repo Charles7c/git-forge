@@ -21,6 +21,8 @@ import type {
   CreateBranchParams,
   CreateCommentParams,
   GetCommentParams,
+  GetPullRequestCommentParams,
+  UpdatePullRequestCommentParams,
   UpdateCommentParams,
   DeleteCommentParams,
   CreateIssueParams,
@@ -153,14 +155,17 @@ export interface PullRequestDomain {
     ctx: AdapterCtx,
     params: WithProvider<MergePullRequestParams>,
   ): Promise<PullRequest>;
-  getPullRequestComment(ctx: AdapterCtx, params: WithProvider<GetCommentParams>): Promise<Comment>;
+  getPullRequestComment(
+    ctx: AdapterCtx,
+    params: WithProvider<GetPullRequestCommentParams>,
+  ): Promise<Comment>;
   updatePullRequestComment(
     ctx: AdapterCtx,
-    params: WithProvider<UpdateCommentParams>,
+    params: WithProvider<UpdatePullRequestCommentParams>,
   ): Promise<Comment>;
   deletePullRequestComment(
     ctx: AdapterCtx,
-    params: WithProvider<DeleteCommentParams>,
+    params: WithProvider<GetPullRequestCommentParams>,
   ): Promise<void>;
   listPullRequestComments(
     ctx: AdapterCtx,

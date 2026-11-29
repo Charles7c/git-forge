@@ -1,4 +1,6 @@
-import type { GetLabelParams } from '../core/types.js';
+import { normalizeLabelColor } from '../core/validate.js';
+import { objectRow, requireCompleted } from './write-confirmation.js';
+import type { GetLabelParams, UpdateLabelParams } from '../core/types.js';
 import type { HttpClient, HttpRequestSpec, HttpResponse } from '../core/http.js';
 
 /**
@@ -59,9 +61,35 @@ export function requireLabel(
   http: HttpClient,
   response: HttpResponse,
   expectedName: string,
+  edits?: UpdateLabelParams,
 ): unknown {
-  if (labelNameOf(response.json)?.toLowerCase() !== expectedName.toLowerCase())
+  requireCompleted(http, response);
+  const actualName = labelNameOf(response.json);
+  if (
+    http.provider === 'atomgit' || edits?.newName !== undefined
+      ? actualName !== expectedName
+      : actualName?.toLowerCase() !== expectedName.toLowerCase()
+  )
     throw http.invalidResponse(response, 'Expected the requested repository label');
+  if (edits) {
+    const row = objectRow(response.json);
+    if (
+      edits.color !== undefined &&
+      (typeof row?.color !== 'string' ||
+        !/^#?(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(row.color) ||
+        normalizeLabelColor(row.color) !== normalizeLabelColor(edits.color))
+    )
+      throw http.invalidResponse(response, 'Label response does not confirm the submitted colour');
+    if (
+      edits.description !== undefined &&
+      row?.description !== edits.description &&
+      !(edits.description === '' && row?.description === null)
+    )
+      throw http.invalidResponse(
+        response,
+        'Label response does not confirm the submitted description',
+      );
+  }
   return response.json;
 }
 

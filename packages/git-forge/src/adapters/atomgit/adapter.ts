@@ -1,3 +1,4 @@
+import { requireCompleted, requirePullEdits } from '../write-confirmation.js';
 /**
  * AtomGit adapter: endpoint assembly plus AtomGit-specific semantics.
  *
@@ -12,6 +13,7 @@
  *   request is built from the configured base URL instead.
  */
 import { deleteResource } from '../delete-resource.js';
+import { pullConversationRows } from '../comment-identity.js';
 import { commentResource } from '../comment-resource.js';
 import { selectIssueRows } from '../issues.js';
 import { labelKeyOf, namedLabelPath, requireLabel, selectLabelRows } from '../labels.js';
@@ -346,12 +348,14 @@ class AtomGitAdapter
   async getPullRequest(
     ctx: AdapterCtx,
     params: WithProvider<GetPullRequestParams>,
+    edits?: UpdatePullRequestParams,
   ): Promise<PullRequest> {
     const response = await ctx.http.request<unknown>({
       method: 'GET',
       path: `${REPO_PATH}/pulls/{number}`,
       pathParams: { ...repoParams(params.owner, params.repo), number: String(params.number) },
     });
+    if (edits) requirePullEdits(ctx.http, response, edits);
     requirePullNumber(ctx.http, response, response.json, params.number);
     const detail = asRecord(response.json);
     if (mapRef(detail.head) && mapRef(detail.base)) {
@@ -400,11 +404,13 @@ class AtomGitAdapter
       pathParams: { owner: params.owner, repo: params.repo, number: String(params.number) },
       body: { title: params.title, body: params.body },
     });
+    requireCompleted(ctx.http, response);
     // AtomGit documents only edited fields, not a complete PR or its target ref.
     const ack = asRecord(response.json);
+    if (response.status === 200) requirePullEdits(ctx.http, response, params);
     if (ack.number !== undefined || ack.iid !== undefined)
       requirePullNumber(ctx.http, response, ack, params.number);
-    return this.getPullRequest(ctx, params);
+    return this.getPullRequest(ctx, params, params);
   }
 
   async mergePullRequest(
@@ -439,7 +445,8 @@ class AtomGitAdapter
     );
     // AtomGit's PR comments live under `/merge_requests/{n}/notes` in the UI but
     // the API keeps the Gitee-compatible `/pulls/{n}/comments` path.
-    return this.listComments(ctx, params, `${REPO_PATH}/pulls/{number}/comments`, parentUrl);
+    const rows = await pullConversationRows(ctx, params);
+    return rows.map((row) => mapComment(params.owner, params.repo, row, parentUrl));
   }
 
   async createPullRequestComment(
@@ -646,12 +653,20 @@ class AtomGitAdapter
   /* Label                                                                  */
   /* ---------------------------------------------------------------------- */
 
-  async getLabel(ctx: AdapterCtx, params: WithProvider<GetLabelParams>): Promise<Label> {
-    const labels = await this.listLabels(ctx, {
-      ...params,
-      requireComplete: true,
-      maxPages: MAX_PAGES_LIMIT,
-    });
+  async getLabel(
+    ctx: AdapterCtx,
+    params: WithProvider<GetLabelParams>,
+    edits?: UpdateLabelParams,
+  ): Promise<Label> {
+    const labels = await this.listLabels(
+      ctx,
+      {
+        ...params,
+        requireComplete: true,
+        maxPages: MAX_PAGES_LIMIT,
+      },
+      edits,
+    );
     const label = labels.find((entry) => entry.name === params.name);
     if (!label)
       throw new GitForgeError({
@@ -674,12 +689,13 @@ class AtomGitAdapter
         color: params.color === undefined ? undefined : labelColorForAtomGit(params.color),
       },
     });
+    requireCompleted(ctx.http, response);
     if (response.status === 204)
-      return this.getLabel(ctx, { ...params, name: params.newName ?? params.name });
+      return this.getLabel(ctx, { ...params, name: params.newName ?? params.name }, params);
     return mapLabel(
       params.owner,
       params.repo,
-      requireLabel(ctx.http, response, params.newName ?? params.name),
+      requireLabel(ctx.http, response, params.newName ?? params.name, params),
     );
   }
 
@@ -687,7 +703,11 @@ class AtomGitAdapter
     await deleteResource(ctx.http, namedLabelPath(params));
   }
 
-  async listLabels(ctx: AdapterCtx, params: WithProvider<ListLabelsParams>): Promise<Label[]> {
+  async listLabels(
+    ctx: AdapterCtx,
+    params: WithProvider<ListLabelsParams>,
+    edits?: UpdateLabelParams,
+  ): Promise<Label[]> {
     const entries = await collectPages<unknown>(
       ctx.http,
       {
@@ -698,8 +718,16 @@ class AtomGitAdapter
       {
         maxPages: params.maxPages,
         requireComplete: params.requireComplete,
-        selectItems: (raw, { response }) =>
-          selectLabelRows(ctx.http, response, params.requireComplete),
+        selectItems: (_raw, { response }) => {
+          const rows = selectLabelRows(ctx.http, response, params.requireComplete);
+          if (edits)
+            for (const raw of rows) {
+              const name = edits.newName ?? edits.name;
+              if (asRecord(raw).name === name)
+                requireLabel(ctx.http, { ...response, json: raw }, name, edits);
+            }
+          return rows;
+        },
         keyOf: labelKeyOf(),
       },
     );

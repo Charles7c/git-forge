@@ -116,6 +116,8 @@ console.log(label.name, label.color);
 
 上表列出的是 git-forge 的工具名，不是 [GitHub 官方 MCP 服务](https://github.com/github/github-mcp-server/blob/9a72d8d38fec18c207cd924b33aa0eb3e186252c/README.md)的工具别名。例如 `git_get_issue` 对应官方 `issue_read` 工具的 `get` 方法；两套服务的参数不一定相同。
 
+`owner` 和 `repo` 各占一个路径段，不支持 `team/subgroup` 形式的嵌套 owner。单条评论的更新和删除会先核验归属；PR 评论详情缺少类型时，可同时传 `commentId` 和 `pullNumber` 核实成员身份。详见[身份核验、标签名称限制与写入回执](./docs/providers.md#identity-checks-and-write-confirmations)。
+
 ## MCP 客户端接入
 
 下面的命令钉住 `0.3.0`，以便客户端始终启动你选定的版本，而不是 `latest` 解析到的任意版本。用 Node 20 或更高版本附带的 `npx` 启动。`--yes` 用于跳过安装确认，避免 GUI 客户端启动时等待输入。以下配置均开启只读模式。

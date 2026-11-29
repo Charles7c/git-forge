@@ -14,6 +14,18 @@ export function registerCommentResource(
   const noun = kind === 'Issue' ? 'issue' : 'pull_request';
   const inputSchema = {
     ...repoSchemas,
+    ...(kind === 'PullRequest'
+      ? {
+          pullNumber: z
+            .number()
+            .int()
+            .positive()
+            .optional()
+            .describe(
+              'Known parent PR number to verify when detail lacks an ordinary-comment discriminator.',
+            ),
+        }
+      : {}),
     commentId: z
       .number()
       .int()
@@ -26,7 +38,10 @@ export function registerCommentResource(
         summary: `${operation === 'get' ? 'Reads' : operation === 'update' ? 'Updates' : 'Deletes'} one ${kind === 'Issue' ? 'issue' : 'pull request'} conversation comment by ID. Not a review comment.`,
         platforms: platformSummary(ctx.snapshot, `${domain}.${operation}Comment`),
         writes: operation !== 'get',
-        notes: operation === 'get' ? [] : [WRITE_NOTE],
+        notes: [
+          'GitHub verifies the parent Issue/PR. Gitee and AtomGit verify ordinary PR comment identity, using a filtered parent list when necessary.',
+          ...(operation === 'get' ? [] : [WRITE_NOTE]),
+        ],
       },
       ctx.readonly,
     );

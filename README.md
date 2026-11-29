@@ -116,6 +116,8 @@ Version 0.3.0 exposes **39 tools**. Use the `git_` prefix on every name below (f
 
 These are git-forge names, not aliases for the [official GitHub MCP server](https://github.com/github/github-mcp-server/blob/9a72d8d38fec18c207cd924b33aa0eb3e186252c/README.md). For example, `git_get_issue` corresponds to the `get` method on its `issue_read` tool; the two servers need not accept the same arguments.
 
+`owner` and `repo` each occupy one path segment; nested owners are not supported. Single-comment writes verify the conversation before sending the mutation. For sparse PR comments use `pullNumber` with `commentId`. See [identity checks, label-name restrictions and write confirmations](./docs/providers.md#identity-checks-and-write-confirmations).
+
 ## MCP client setup
 
 The commands below pin `0.3.0` so a client keeps starting the version you chose rather than whatever `latest` resolves to. Use `npx` from Node 20 or newer. `--yes` skips the install prompt so a GUI client can start the server unattended. Both examples start it in read-only mode.

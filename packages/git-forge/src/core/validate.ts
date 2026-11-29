@@ -14,7 +14,7 @@ import type { CapabilityId, Provider } from './types.js';
  *
  * Declared as a static set rather than inferred from the HTTP verb because the
  * facade's read-only gate must be decidable before dispatch. A test asserts that
- * every entry is a real capability and that the count is exactly 13, so adding a
+ * every entry is a real capability and that the set contains every write, so adding a
  * write method without registering it here fails CI.
  */
 export const WRITE_CAPABILITIES: ReadonlySet<CapabilityId> = new Set<CapabilityId>([

@@ -168,7 +168,7 @@ const CALLS: Readonly<
   },
   'pulls.getComment': {
     method: 'getPullRequestComment',
-    invoke: (c, provider) => c.getPullRequestComment({ provider, ...REPO, commentId: 1 }),
+    invoke: (c, provider) => c.getPullRequestComment({ provider, ...REPO, commentId: 2 }),
   },
   'pulls.updateComment': {
     method: 'updatePullRequestComment',
@@ -322,8 +322,39 @@ const CALLS: Readonly<
  * Git-specific routes come first because the generic `/commits` route would
  * otherwise shadow `GET /git/commits/{sha}`.
  */
+const githubRepo = `https://api.github.com/repos/${REPO.owner}/${REPO.repo}`;
 const HAPPY_ROUTES = [
-  { match: '/comments/1', responses: [jsonResponse(COMMENT)] },
+  {
+    match: '/comments/1',
+    responses: [jsonResponse({ ...COMMENT, issue_url: `${githubRepo}/issues/91` })],
+  },
+  {
+    match: '/comments/2',
+    responses: [
+      jsonResponse({
+        ...COMMENT,
+        id: 2,
+        issue_url: `${githubRepo}/issues/92`,
+        comment_type: 'pr_comment',
+      }),
+    ],
+  },
+  {
+    match: '/issues/91',
+    responses: [jsonResponse({ ...ISSUE, id: 191, number: 91, url: `${githubRepo}/issues/91` })],
+  },
+  {
+    match: '/issues/92',
+    responses: [
+      jsonResponse({
+        ...ISSUE,
+        id: 192,
+        number: 92,
+        url: `${githubRepo}/issues/92`,
+        pull_request: { url: `${githubRepo}/pulls/92` },
+      }),
+    ],
+  },
   { match: '/labels/bug', responses: [jsonResponse(LABEL)] },
   {
     match: '/git/trees/' + 'b'.repeat(40),
@@ -352,7 +383,10 @@ const HAPPY_ROUTES = [
   { match: /\/issues\/\d+\/comments/, responses: [jsonResponse([COMMENT])] },
   { match: /\/issues\/\d+\/timeline/, responses: [jsonResponse([LABEL_EVENT])] },
   { match: /\/operate_logs/, responses: [jsonResponse([LABEL_EVENT])] },
-  { match: /\/pulls\/\d+\/comments/, responses: [jsonResponse([COMMENT])] },
+  {
+    match: /\/pulls\/\d+\/comments/,
+    responses: [jsonResponse([{ ...COMMENT, comment_type: 'pr_comment' }])],
+  },
   { match: /\/issues\/\d+$/, responses: [jsonResponse(ISSUE)] },
   { match: /\/pulls\/\d+\/merge/, responses: [jsonResponse({ merged: true })] },
   { match: /\/pulls\/\d+$/, responses: [jsonResponse(PULL)] },

@@ -768,7 +768,11 @@ describe('AtomGit PR detail and conversation links', () => {
       webBaseUrl: 'https://forge.example.invalid',
     });
     mock.setRoutes([
-      { match: '/pulls/7/comments', method: 'GET', responses: [jsonResponse([{ id: 4 }])] },
+      {
+        match: '/pulls/7/comments',
+        method: 'GET',
+        responses: [jsonResponse([{ id: 4, comment_type: 'pr_comment' }])],
+      },
       { match: '/pulls/7/comments', method: 'POST', responses: [jsonResponse({ id: 5 })] },
     ]);
     const args = withProvider({ owner: 'o', repo: 'r', number: 7, body: 'note' });

@@ -29,6 +29,8 @@ export {
   type CreateBranchParams,
   type CreateCommentParams,
   type GetCommentParams,
+  type GetPullRequestCommentParams,
+  type UpdatePullRequestCommentParams,
   type UpdateCommentParams,
   type DeleteCommentParams,
   type CreateIssueParams,

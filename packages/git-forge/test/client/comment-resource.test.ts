@@ -8,12 +8,30 @@ describe.each(['github', 'gitee', 'atomgit'] as const)('%s individual comments',
     const ref = { provider, ...REPO, commentId: 23 };
     const path = `/repos/${REPO.owner}/${REPO.repo}/${provider === 'github' || kind === 'Issue' ? 'issues' : 'pulls'}/comments/23`;
     it('addresses the conversation comment by its own id for all three operations', async () => {
+      const api = `https://api.github.com/repos/${REPO.owner}/${REPO.repo}`;
+      const detail = {
+        ...comment,
+        ...(provider === 'github'
+          ? { issue_url: `${api}/issues/9` }
+          : kind === 'PullRequest'
+            ? { comment_type: 'pr_comment' }
+            : {}),
+      };
+      const parent = {
+        number: 9,
+        id: 109,
+        url: `${api}/issues/9`,
+        title: 'parent',
+        state: 'open',
+        ...(kind === 'PullRequest' ? { pull_request: { url: `${api}/pulls/9` } } : {}),
+      };
       const { client, mock } = buildClient({}, [
-        { match: path, method: 'GET', responses: [jsonResponse(comment)] },
+        { match: '/issues/9', method: 'GET', responses: [jsonResponse(parent)] },
+        { match: path, method: 'GET', responses: [jsonResponse(detail)] },
         {
           match: path,
           method: 'PATCH',
-          responses: [provider === 'atomgit' ? { status: 200 } : jsonResponse(comment)],
+          responses: [provider === 'atomgit' ? { status: 200 } : jsonResponse(detail)],
         },
         {
           match: path,
@@ -27,13 +45,23 @@ describe.each(['github', 'gitee', 'atomgit'] as const)('%s individual comments',
         provider,
       });
       await expect(client[`delete${kind}Comment`](ref)).resolves.toBeUndefined();
-      expect(mock.calls.map((c) => c.method)).toEqual(
-        provider === 'atomgit' ? ['GET', 'PATCH', 'GET', 'DELETE'] : ['GET', 'PATCH', 'DELETE'],
-      );
-      expect(provider === 'gitee' ? mock.calls[1]!.form : mock.calls[1]!.json).toEqual({
-        body: comment.body,
-      });
-      for (const c of mock.calls) expect(new URL(c.url).pathname.endsWith(path)).toBe(true);
+      const scoped = provider === 'github' || kind === 'PullRequest';
+      const check = provider === 'github' ? ['GET', 'GET'] : ['GET'];
+      expect(mock.calls.map((c) => c.method)).toEqual([
+        ...check,
+        ...(scoped ? check : []),
+        'PATCH',
+        ...(provider === 'atomgit' ? check : provider === 'github' ? ['GET'] : []),
+        ...(scoped ? check : []),
+        'DELETE',
+      ]);
+      const patch = mock.calls.find((c) => c.method === 'PATCH')!;
+      expect(provider === 'gitee' ? patch.form : patch.json).toEqual({ body: comment.body });
+      for (const c of mock.calls) {
+        const pathname = new URL(c.url).pathname;
+        if (c.method === 'GET' && provider === 'github' && pathname.endsWith('/issues/9')) continue;
+        expect(pathname.endsWith(path)).toBe(true);
+      }
     });
     it('rejects invalid ids and a blank edit before transport', async () => {
       const { client, mock } = buildClient();

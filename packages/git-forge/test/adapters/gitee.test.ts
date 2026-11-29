@@ -471,7 +471,7 @@ describe('gitee adapter pull requests', () => {
   });
 
   it('reads pull-request comments from the pull endpoint', async () => {
-    const comments = await fixture('comments');
+    const comments = await fixture('pull-comments');
     const { ctx, mock } = buildHarness(giteeAdapter);
     mock.setRoutes([{ match: '/pulls/304/comments', responses: [jsonResponse(comments)] }]);
 

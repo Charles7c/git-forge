@@ -1,3 +1,4 @@
+import { requireCompleted, requirePullEdits } from '../write-confirmation.js';
 /**
  * GitHub adapter: endpoint assembly plus GitHub-specific semantics.
  *
@@ -264,12 +265,13 @@ class GitHubAdapter
   private readonly issueComment = commentResource('issues', mapComment, {
     headers: GITHUB_HEADERS,
   });
+  private readonly pullComment = commentResource('pulls', mapComment, { headers: GITHUB_HEADERS });
   readonly getIssueComment = this.issueComment.get;
   readonly updateIssueComment = this.issueComment.update;
   readonly deleteIssueComment = this.issueComment.delete;
-  readonly getPullRequestComment = this.issueComment.get;
-  readonly updatePullRequestComment = this.issueComment.update;
-  readonly deletePullRequestComment = this.issueComment.delete;
+  readonly getPullRequestComment = this.pullComment.get;
+  readonly updatePullRequestComment = this.pullComment.update;
+  readonly deletePullRequestComment = this.pullComment.delete;
 
   async listIssueComments(
     ctx: AdapterCtx,
@@ -358,6 +360,7 @@ class GitHubAdapter
   async getPullRequest(
     ctx: AdapterCtx,
     params: WithProvider<GetPullRequestParams>,
+    edits?: UpdatePullRequestParams,
   ): Promise<PullRequest> {
     const response = await ctx.http.request<unknown>({
       method: 'GET',
@@ -365,6 +368,7 @@ class GitHubAdapter
       pathParams: { owner: params.owner, repo: params.repo, number: String(params.number) },
       headers: GITHUB_HEADERS,
     });
+    if (edits) requirePullEdits(ctx.http, response, edits);
     return pullFromResponse(mapPullRequest, ctx, params, response, {
       expectedNumber: params.number,
     });
@@ -400,7 +404,9 @@ class GitHubAdapter
       headers: GITHUB_HEADERS,
       body: { title: params.title, body: params.body, state: params.state },
     });
-    if (response.status === 204) return this.getPullRequest(ctx, params);
+    requireCompleted(ctx.http, response);
+    if (response.status === 204) return this.getPullRequest(ctx, params, params);
+    requirePullEdits(ctx.http, response, params);
     return pullFromResponse(mapPullRequest, ctx, params, response, {
       expectedNumber: params.number,
     });
@@ -742,13 +748,21 @@ class GitHubAdapter
   /* Label                                                                  */
   /* ---------------------------------------------------------------------- */
 
-  async getLabel(ctx: AdapterCtx, params: WithProvider<GetLabelParams>): Promise<Label> {
+  async getLabel(
+    ctx: AdapterCtx,
+    params: WithProvider<GetLabelParams>,
+    edits?: UpdateLabelParams,
+  ): Promise<Label> {
     const response = await ctx.http.request({
       method: 'GET',
       ...namedLabelPath(params),
       headers: GITHUB_HEADERS,
     });
-    return mapLabel(params.owner, params.repo, requireLabel(ctx.http, response, params.name));
+    return mapLabel(
+      params.owner,
+      params.repo,
+      requireLabel(ctx.http, response, params.name, edits),
+    );
   }
 
   async updateLabel(ctx: AdapterCtx, params: WithProvider<UpdateLabelParams>): Promise<Label> {
@@ -762,12 +776,13 @@ class GitHubAdapter
         color: params.color === undefined ? undefined : labelColorForGitHub(params.color),
       },
     });
+    requireCompleted(ctx.http, response);
     if (response.status === 204)
-      return this.getLabel(ctx, { ...params, name: params.newName ?? params.name });
+      return this.getLabel(ctx, { ...params, name: params.newName ?? params.name }, params);
     return mapLabel(
       params.owner,
       params.repo,
-      requireLabel(ctx.http, response, params.newName ?? params.name),
+      requireLabel(ctx.http, response, params.newName ?? params.name, params),
     );
   }
 

@@ -49,7 +49,7 @@ Version 0.3.0 pairs with `@charles7c/git-forge@0.3.0`. Use `git_update_label` to
 
 Use `git_update_pull_request` to edit a PR without merging it. For AtomGit, pass `title` or `body`, not `state`: AtomGit documents a string field but not its transition values, so the SDK rejects a patch containing `state` before sending it.
 
-Ordinary Issue and PR conversation comments now have get, update and delete tools in addition to list and create. Choose the tool for the parent conversation: GitHub shares the issue-comment API, but Gitee and AtomGit route PR comments separately. These tools do not manage review threads.
+Ordinary Issue and PR conversation comments now have get, update and delete tools in addition to list and create. Choose the tool for the parent conversation: GitHub shares the issue-comment API, but Gitee and AtomGit route PR comments separately. These tools do not manage review threads. GitHub verifies the parent Issue/PR. For sparse Gitee or AtomGit PR comments, pass `pullNumber` alongside `commentId` to verify membership. A failed preflight does not send PATCH or DELETE. Use a single path segment for each of `owner` and `repo`.
 
 For an offline installation, install the local SDK and MCP tarballs together and use the absolute paths to Node and the installed `dist/index.js`. The setup guide covers this and Windows `npx` troubleshooting. Stdout carries the protocol; stderr carries the startup banner.
 

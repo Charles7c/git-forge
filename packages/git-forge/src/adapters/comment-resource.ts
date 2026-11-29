@@ -1,73 +1,88 @@
 import type { HttpRequestSpec, HttpResponse } from '../core/http.js';
-import type { Comment, GetCommentParams, UpdateCommentParams } from '../core/types.js';
+import type { Comment, UpdateCommentParams } from '../core/types.js';
 import { deleteResource } from './delete-resource.js';
+import { positiveId, verifyCommentIdentity, type CommentKey } from './comment-identity.js';
+import { objectRow, requireCompleted } from './write-confirmation.js';
 import type { AdapterCtx, WithProvider } from './types.js';
 
 type CommentMapper = (owner: string, repo: string, raw: unknown, parentUrl: undefined) => Comment;
 
-/** A comment ID addresses a repository resource; no parent issue/PR number or URL is implied. */
+/** Shared HTTP addresses do not imply shared ownership: prove the requested comment kind before mutation. */
 export function commentResource(
   domain: 'issues' | 'pulls',
   map: CommentMapper,
   options: Pick<HttpRequestSpec, 'headers' | 'paramsIn'> & { emptyAcknowledgement?: boolean } = {},
 ) {
   const address = (
-    p: GetCommentParams,
+    ctx: AdapterCtx,
+    p: CommentKey,
   ): Pick<HttpRequestSpec, 'path' | 'pathParams' | 'headers'> => ({
-    path: `/repos/{owner}/{repo}/${domain}/comments/{id}`,
+    path: `/repos/{owner}/{repo}/${ctx.http.provider === 'github' ? 'issues' : domain}/comments/{id}`,
     pathParams: { owner: p.owner, repo: p.repo, id: String(p.commentId) },
     headers: options.headers,
   });
-  const read = (ctx: AdapterCtx, p: GetCommentParams, response: HttpResponse): Comment => {
-    const row = response.json as
-      { id?: unknown; body?: unknown; created_at?: unknown } | null | undefined;
-    const id = typeof row?.id === 'string' && /^\d+$/.test(row.id) ? Number(row.id) : row?.id;
+  const read = async (
+    ctx: AdapterCtx,
+    p: CommentKey,
+    response: HttpResponse,
+    expectedBody?: string,
+  ): Promise<Comment> => {
+    requireCompleted(ctx.http, response);
+    const row = objectRow(response.json);
     if (
-      id !== p.commentId ||
-      typeof row?.body !== 'string' ||
+      !row ||
+      positiveId(row.id) !== p.commentId ||
+      typeof row.body !== 'string' ||
       typeof row.created_at !== 'string' ||
       !row.created_at.trim()
-    ) {
+    )
       throw ctx.http.invalidResponse(
         response,
         'Expected the requested comment with its body and creation time',
       );
-    }
+    if (expectedBody !== undefined && row.body !== expectedBody)
+      throw ctx.http.invalidResponse(
+        response,
+        'Comment response does not confirm the submitted body',
+      );
+    await verifyCommentIdentity(ctx, p, domain, row, response, options.headers);
     return map(p.owner, p.repo, row, undefined);
   };
-  const get = async (ctx: AdapterCtx, p: WithProvider<GetCommentParams>): Promise<Comment> =>
-    read(ctx, p, await ctx.http.request({ ...address(p), method: 'GET' }));
-
+  const get = async (
+    ctx: AdapterCtx,
+    p: WithProvider<CommentKey>,
+    expectedBody?: string,
+  ): Promise<Comment> =>
+    read(ctx, p, await ctx.http.request({ ...address(ctx, p), method: 'GET' }), expectedBody);
+  const preflight = async (ctx: AdapterCtx, p: WithProvider<CommentKey>): Promise<void> => {
+    if (domain === 'pulls' || ctx.http.provider === 'github') await get(ctx, p);
+  };
   return {
     get,
     async update(
       this: void,
       ctx: AdapterCtx,
-      p: WithProvider<UpdateCommentParams>,
+      p: WithProvider<CommentKey & UpdateCommentParams>,
     ): Promise<Comment> {
+      await preflight(ctx, p);
       const response = await ctx.http.request({
-        ...address(p),
+        ...address(ctx, p),
         method: 'PATCH',
         body: { body: p.body },
         paramsIn: options.paramsIn,
         allowEmptyOk: options.emptyAcknowledgement,
       });
-      const raw = response.json;
-      if (
+      requireCompleted(ctx.http, response);
+      const row = objectRow(response.json);
+      const acknowledged =
         response.status === 204 ||
         (options.emptyAcknowledgement &&
-          (raw === undefined ||
-            (raw !== null &&
-              typeof raw === 'object' &&
-              !Array.isArray(raw) &&
-              Object.keys(raw).length === 0)))
-      ) {
-        return get(ctx, p);
-      }
-      return read(ctx, p, response);
+          (response.json === undefined || (row && Object.keys(row).length === 0)));
+      return acknowledged ? get(ctx, p, p.body) : read(ctx, p, response, p.body);
     },
-    async delete(this: void, ctx: AdapterCtx, p: WithProvider<GetCommentParams>): Promise<void> {
-      await deleteResource(ctx.http, address(p));
+    async delete(this: void, ctx: AdapterCtx, p: WithProvider<CommentKey>): Promise<void> {
+      await preflight(ctx, p);
+      await deleteResource(ctx.http, address(ctx, p));
     },
   };
 }

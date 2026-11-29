@@ -552,6 +552,16 @@ export interface GetCommentParams extends RepoRef {
   commentId: number;
 }
 
+/** Optional parent evidence for sparse PR comment detail; it never replaces the comment ID. */
+export interface GetPullRequestCommentParams extends GetCommentParams {
+  pullNumber?: number;
+}
+
+/** Edit a PR conversation comment, optionally verifying membership of a known PR. */
+export interface UpdatePullRequestCommentParams extends GetPullRequestCommentParams {
+  body: string;
+}
+
 /** Replaces the comment text without changing its parent. */
 export interface UpdateCommentParams extends GetCommentParams {
   body: string;

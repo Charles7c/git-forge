@@ -41,7 +41,6 @@ import { isGitForgeError } from './core/errors.js';
 import type { RetryPolicy } from './core/retry.js';
 import {
   assertFilePath,
-  assertLabelName,
   assertLabelPathName,
   assertMaxPages,
   assertNativeId,
@@ -70,6 +69,8 @@ import type {
   CreateBranchParams,
   CreateCommentParams,
   GetCommentParams,
+  GetPullRequestCommentParams,
+  UpdatePullRequestCommentParams,
   UpdateCommentParams,
   DeleteCommentParams,
   CreateIssueParams,
@@ -313,6 +314,15 @@ function validateUpdateComment(params: UpdateCommentParams): void {
   assertNonEmpty('body', params.body);
 }
 
+function validatePullComment(params: GetPullRequestCommentParams): void {
+  validateCommentId(params);
+  if (
+    params.pullNumber !== undefined &&
+    (!Number.isSafeInteger(params.pullNumber) || params.pullNumber <= 0)
+  )
+    throw invalidArgumentError('Invalid `pullNumber`: expected a positive safe integer');
+}
+
 function validateCreateComment(params: CreateCommentParams): void {
   assertRepoRef(params);
   assertNativeId('number', params.number);
@@ -436,7 +446,7 @@ function validateUpdateLabel(params: UpdateLabelParams): void {
 
 function validateCreateLabel(params: CreateLabelParams): void {
   assertRepoRef(params);
-  assertLabelName('name', params.name);
+  assertLabelPathName('name', params.name);
   // Normalizing here turns a bad colour into a local error instead of a 422
   // whose message differs per platform.
   normalizeLabelColor(params.color);
@@ -445,7 +455,7 @@ function validateCreateLabel(params: CreateLabelParams): void {
 
 function validateEnsureLabel(params: EnsureLabelParams): void {
   assertRepoRef(params);
-  assertLabelName('name', params.name);
+  assertLabelPathName('name', params.name);
   // `color` is only needed when the label turns out to be missing, so a pure
   // existence check does not have to invent one. A colour that *is* supplied is
   // still validated here, before any request.
@@ -678,34 +688,39 @@ export class GitClient {
   }
 
   /** Get an ordinary pull-request comment by its ID. */
-  getPullRequestComment(params: ProviderParams<GetCommentParams>): Promise<Comment> {
+  getPullRequestComment(params: ProviderParams<GetPullRequestCommentParams>): Promise<Comment> {
     return this.dispatch(
       'getPullRequestComment',
       'pulls.getComment',
       params,
-      validateCommentId,
+      validatePullComment,
       (p, ctx) => ctx.adapter.getPullRequestComment(ctx.ctx, p),
     );
   }
 
   /** Update an ordinary pull-request comment by its ID. */
-  updatePullRequestComment(params: ProviderParams<UpdateCommentParams>): Promise<Comment> {
+  updatePullRequestComment(
+    params: ProviderParams<UpdatePullRequestCommentParams>,
+  ): Promise<Comment> {
     return this.dispatch(
       'updatePullRequestComment',
       'pulls.updateComment',
       params,
-      validateUpdateComment,
+      (p) => {
+        validatePullComment(p);
+        assertNonEmpty('body', p.body);
+      },
       (p, ctx) => ctx.adapter.updatePullRequestComment(ctx.ctx, p),
     );
   }
 
   /** Delete an ordinary pull-request comment by its ID. */
-  deletePullRequestComment(params: ProviderParams<DeleteCommentParams>): Promise<void> {
+  deletePullRequestComment(params: ProviderParams<GetPullRequestCommentParams>): Promise<void> {
     return this.dispatch(
       'deletePullRequestComment',
       'pulls.deleteComment',
       params,
-      validateCommentId,
+      validatePullComment,
       (p, ctx) => ctx.adapter.deletePullRequestComment(ctx.ctx, p),
     );
   }
