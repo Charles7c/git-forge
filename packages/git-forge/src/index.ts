@@ -7,7 +7,7 @@
  */
 
 /** Semantic version of this build. Kept in sync with `package.json`. */
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
 
 /* The facade: the only way to talk to a platform. */
 export { GitClient } from './client.js';

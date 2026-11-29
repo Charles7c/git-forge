@@ -1,6 +1,6 @@
 # @charles7c/git-forge-mcp
 
-A local stdio MCP server for GitHub, Gitee and AtomGit. The npm release `0.3.0` exposes 39 tools; the workspace exposes 40. Its new read-only `git_search_issues` accepts `provider`, `owner`, `repo`, plain keywords (`query`) and optional `maxPages`. It searches across all Issue states; see the [provider search contracts](https://github.com/charles7c/git-forge/blob/main/docs/providers.md#repository-issue-search). Node 20+ required.
+A local stdio MCP server for GitHub, Gitee and AtomGit. Version `0.4.0` exposes 40 tools, up from 39 in `0.3.0`. The new read-only `git_search_issues` tool accepts `provider`, `owner`, `repo`, plain keywords (`query`) and optional `maxPages`. It searches across all Issue states; see the [provider search contracts](https://github.com/charles7c/git-forge/blob/main/docs/providers.md#repository-issue-search). Node 20+ required.
 
 For Magpie or Cursor, add the entry below. `npx` requests the release tagged `latest` on npm and installs its SDK dependency. Restart the server to pick up a new release; replace `latest` with an exact version if you need reproducible launches.
 

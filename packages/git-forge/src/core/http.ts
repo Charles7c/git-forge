@@ -120,7 +120,7 @@ export interface HttpClientOptions {
 export const DEFAULT_TIMEOUT_MS = 30_000;
 
 /** Default `User-Agent` sent when the caller supplies none. */
-export const DEFAULT_USER_AGENT = 'git-forge/0.3.0';
+export const DEFAULT_USER_AGENT = 'git-forge/0.4.0';
 
 /**
  * The request layer.

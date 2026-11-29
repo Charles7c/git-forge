@@ -60,7 +60,7 @@ console.log(label.name, label.color);
 
 | 能力域与操作                                           | GitHub     | Gitee      | AtomGit    |
 | ------------------------------------------------------ | ---------- | ---------- | ---------- |
-| Issue：列表、详情、创建、修改、单仓搜索（工作区）      | 支持       | 支持       | 支持       |
+| Issue：列表、详情、创建、修改、单仓搜索                | 支持       | 支持       | 支持       |
 | Issue 标签变更事件（labeled / unlabeled / unknown）    | 支持       | 支持       | 支持       |
 | PR：列表、详情、创建、修改、合并                       | 支持       | 支持       | 支持       |
 | Issue 与 PR 普通对话评论：列表、单查、创建、修改、删除 | 支持       | 支持       | 支持       |
@@ -100,7 +100,7 @@ console.log(label.name, label.color);
 
 ### MCP 工具
 
-npm 已发布的 `0.3.0` 提供 **39 个工具**；当前工作区提供 **40 个**，新增 `git_search_issues`（SDK 方法为 `GitClient.searchIssues`）。传入 `provider`、`owner`、`repo` 和普通关键词 `query`，例如 `缓存 timeout`；搜索包含已关闭的 Issue，不包含 PR。不支持自定义查询表达式。各平台匹配范围及分页限制见[提供商搜索契约](./docs/providers.md#repository-issue-search)。调用时在下表的名称前加 `git_`（例如 `git_get_label`）。SDK 的 `bulk` 和 `capabilities` 等库函数不计入工具数。
+`0.4.0` 提供 **40 个工具**，比 `0.3.0` 的 **39 个**多了 `git_search_issues`（SDK 方法为 `GitClient.searchIssues`）。传入 `provider`、`owner`、`repo` 和普通关键词 `query`，例如 `缓存 timeout`；搜索包含已关闭的 Issue，不包含 PR。不支持自定义查询表达式。各平台匹配范围及分页限制见[提供商搜索契约](./docs/providers.md#repository-issue-search)。调用时在下表的名称前加 `git_`（例如 `git_get_label`）。SDK 的 `bulk` 和 `capabilities` 等库函数不计入工具数。
 
 | 能力域                | git-forge 工具（省略前缀）                                                                                                                            |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |

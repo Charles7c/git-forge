@@ -1,7 +1,7 @@
 /**
  * GitHub capability table.
  *
- * GitHub implements every capability in v0.3.0, including the atomic batch
+ * GitHub supports every method in the table, including the atomic batch
  * commit (`files.pushFiles`) and its `files.pushFiles.atomic` parameter-level
  * counterpart: the `git/trees` + `git/commits` + `git/refs` chain produces one
  * commit containing every entry.
