@@ -1,42 +1,21 @@
-import type { HttpClient, HttpResponse } from '../core/http.js';
-import type { NativeId, UpdateIssueInput } from '../core/types.js';
-import { objectRow, requireCompleted } from './write-confirmation.js';
-
-/** Never take an AtomGit title from another issue or from a mapper's empty default. */
-export function issueForUpdate(
-  http: HttpClient,
-  response: HttpResponse,
-  number: NativeId,
-): Record<string, unknown> & { title: string } {
-  requireCompleted(http, response);
-  const row = objectRow(response.json);
-  const id = row?.number;
-  if (
-    response.status !== 200 ||
-    !row ||
-    (typeof id !== 'string' && !(typeof id === 'number' && Number.isSafeInteger(id) && id > 0)) ||
-    String(id) !== String(number) ||
-    'pull_request' in row ||
-    typeof row.title !== 'string' ||
-    !row.title.trim()
-  )
-    throw http.invalidResponse(response, 'Expected the requested Issue and its nonempty title');
-  return { ...row, title: row.title };
-}
+import { issueForUpdate } from './issue-identity.js';
+import type { AdapterCtx } from './types.js';
+import type { HttpResponse } from '../core/http.js';
+import type { UpdateIssueInput } from '../core/types.js';
+import { objectRow } from './write-confirmation.js';
 
 /** Check native state, closure reason and submitted fields BEFORE normalizers can fold or default them. */
 export function confirmIssueUpdate(
-  http: HttpClient,
+  ctx: AdapterCtx,
   response: HttpResponse,
   p: UpdateIssueInput,
+  proof: { verifiedId?: number; labelIds?: readonly { id: number }[] } = {},
 ): unknown {
-  const row = issueForUpdate(http, response, p.number);
-  const states =
-    http.provider === 'gitee' ? ['open', 'progressing', 'closed', 'rejected'] : ['open', 'closed'];
+  const http = ctx.http;
+  const row = issueForUpdate(ctx, response, p, proof);
   if (
-    typeof row.state !== 'string' ||
-    !states.includes(row.state) ||
-    (p.state !== undefined && row.state !== p.state) ||
+    (p.state !== undefined &&
+      (http.provider === 'atomgit' && row.state === 'opened' ? 'open' : row.state) !== p.state) ||
     (p.state_reason !== undefined && row.state_reason !== p.state_reason) ||
     (p.title !== undefined && row.title !== p.title) ||
     (p.body !== undefined && row.body !== p.body && !(p.body === '' && row.body === null)) ||
@@ -51,6 +30,23 @@ export function confirmIssueUpdate(
   if (names.some((name) => typeof name !== 'string' || !name.trim()))
     throw http.invalidResponse(response, 'Invalid Issue label identity');
   if (p.labels !== undefined) {
+    if (proof.labelIds) {
+      const expected = new Map(p.labels.map((name, i) => [name, proof.labelIds?.[i]?.id]));
+      for (const label of row.labels) {
+        const obj = objectRow(label);
+        if (
+          obj &&
+          'id' in obj &&
+          (typeof obj.name !== 'string' ||
+            typeof obj.id !== 'number' ||
+            obj.id !== expected.get(obj.name))
+        )
+          throw http.invalidResponse(
+            response,
+            'Issue label ID conflicts with the selected repository label',
+          );
+      }
+    }
     const actual = new Set(names);
     if (
       actual.size !== names.length ||

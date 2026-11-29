@@ -16,7 +16,9 @@ import { deleteResource } from '../delete-resource.js';
 import { pullConversationRows } from '../comment-identity.js';
 import { commentResource } from '../comment-resource.js';
 import { issueLabelPayload } from '../issue-labels.js';
-import { confirmIssueUpdate, issueForUpdate } from '../issue-update.js';
+import { confirmIssueUpdate } from '../issue-update.js';
+import { positiveDecimal } from '../../core/issue-number.js';
+import { issueForUpdate } from '../issue-identity.js';
 import { selectIssueRows } from '../issues.js';
 import { catalogRows, namedLabelPath, requireLabel } from '../labels.js';
 import { sortEventsOldestFirst } from '../events.js';
@@ -226,7 +228,9 @@ class AtomGitAdapter
         path: `${REPO_PATH}/issues/{number}`,
         pathParams: { owner: params.owner, repo: params.repo, number: String(params.number) },
       });
-    const title = params.title ?? issueForUpdate(ctx.http, await read(), params.number).title;
+    const before =
+      params.title === undefined ? issueForUpdate(ctx, await read(), params) : undefined;
+    const title = params.title ?? before!.title;
     const body: Record<string, unknown> = {
       repo: params.repo,
       title,
@@ -242,6 +246,7 @@ class AtomGitAdapter
 
     const response = await ctx.http.request<unknown>({
       method: 'PATCH',
+      singleAttempt: true,
       allowEmptyOk: true,
       path: '/repos/{owner}/issues/{number}',
       pathParams: { owner: params.owner, number: String(params.number) },
@@ -259,7 +264,12 @@ class AtomGitAdapter
     return mapIssue(
       params.owner,
       params.repo,
-      confirmIssueUpdate(ctx.http, fact, { ...params, title }),
+      confirmIssueUpdate(
+        ctx,
+        fact,
+        { ...params, title },
+        { verifiedId: positiveDecimal(before?.id) },
+      ),
     );
   }
 

@@ -1,29 +1,12 @@
 import type { HttpResponse } from '../core/http.js';
 import type { RepoRef } from '../core/types.js';
 import type { AdapterCtx } from './types.js';
+import { repoTail as tail } from './repo-links.js';
 import { objectRow } from './write-confirmation.js';
 
 type Kind = 'issues' | 'pulls';
 type Ref = RepoRef & { commentId: number };
 
-/** Match literal routing syntax before decoding anything. Only GitHub's two repository
- * segments are ASCII case-insensitive; never fold the API prefix, resource path or fragment. */
-function tail(ctx: AdapterCtx, p: RepoRef, link: unknown, view: 'api' | 'web'): string | undefined {
-  if (typeof link !== 'string') return undefined;
-  const api = new URL(ctx.http.baseUrl);
-  const base =
-    view === 'api'
-      ? `${api.origin}${api.pathname.replace(/\/$/, '')}/repos/`
-      : `${ctx.webBaseUrl.replace(/\/$/, '')}/`;
-  if (!link.startsWith(base)) return undefined;
-  const [owner, repo, ...rest] = link.slice(base.length).split('/');
-  const fold = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
-  const same = (actual: string | undefined, expected: string): boolean =>
-    ctx.http.provider === 'github'
-      ? actual !== undefined && fold(actual) === fold(encodeURIComponent(expected))
-      : actual === encodeURIComponent(expected);
-  return same(owner, p.owner) && same(repo, p.repo) ? rest.join('/') : undefined;
-}
 function fromPath(path: string | undefined, domain: string): number | undefined {
   if (!path?.startsWith(domain + '/')) return undefined;
   const n = Number(path.slice(domain.length + 1));

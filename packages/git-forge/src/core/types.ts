@@ -88,7 +88,7 @@ export interface Issue extends ModelIdentity {
    *
    * Gitee reports four values (`open`, `progressing`, `closed`, `rejected`) and
    * folds two of them into each normalized state; `progressing` is active work,
-   * `rejected` is abandoned work. AtomGit reports `open` / `closed`. GitHub has
+   * `rejected` is abandoned work. AtomGit returns `open` or `opened` for active Issues and `closed` otherwise. GitHub has
    * no separate native state, so the field is omitted there rather than echoing
    * {@link Issue.state}.
    */

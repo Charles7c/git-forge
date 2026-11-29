@@ -236,6 +236,7 @@ class GiteeAdapter
     const labels = await issueLabelPayload(ctx.http, params);
     const response = await ctx.http.request<unknown>({
       method: 'PATCH',
+      singleAttempt: true,
       paramsIn: 'form',
       path: '/repos/{owner}/issues/{number}',
       pathParams: { owner: params.owner, number: String(params.number) },
@@ -248,7 +249,7 @@ class GiteeAdapter
         milestone: params.milestone,
       },
     });
-    return mapIssue(params.owner, params.repo, confirmIssueUpdate(ctx.http, response, params));
+    return mapIssue(params.owner, params.repo, confirmIssueUpdate(ctx, response, params));
   }
 
   private readonly issueComment = commentResource('issues', mapComment, { paramsIn: 'form' });

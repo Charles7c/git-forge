@@ -1,3 +1,4 @@
+import { githubIssueRoute } from '../helpers/githubIssueRoute.js';
 import { describe, expect, it } from 'vitest';
 import { buildClient, REPO } from '../helpers/clientHarness.js';
 import { jsonResponse } from '../helpers/mockFetch.js';
@@ -10,7 +11,7 @@ const raw = (number: string | number, state: string) => ({
   labels: [{ name: 'keep' }],
   created_at: '2026-01-02T00:00:00Z',
   updated_at: '2026-01-03T00:00:00Z',
-  html_url: 'https://example.invalid/issues/1',
+  repository: { full_name: `${REPO.owner}/${REPO.repo}` },
 });
 const github = { ...REPO, provider: 'github' as const, number: 7 };
 const gitee = { ...REPO, provider: 'gitee' as const, number: 'I009X' };
@@ -26,10 +27,12 @@ describe('Hub state-only Issue updates', () => {
     async (reason) => {
       const body = { ...raw(7, 'closed'), state_reason: reason };
       const { client, mock } = buildClient({}, [
+        githubIssueRoute(7),
         { match: path(false, 7), method: 'PATCH', responses: [jsonResponse(body)] },
       ]);
       const result = await client.updateIssue({ ...github, state: 'closed', state_reason: reason });
       expect(mock.calls.map((c) => [c.method, c.json])).toEqual([
+        ['GET', undefined],
         ['PATCH', { state: 'closed', state_reason: reason }],
       ]);
       expect(result).toMatchObject({
@@ -43,7 +46,9 @@ describe('Hub state-only Issue updates', () => {
   );
   it('rejects an unchanged GitHub close reason without reopening or replaying', async () => {
     const { client, mock } = buildClient({}, [
+      githubIssueRoute(7, REPO, 'closed'),
       {
+        method: 'PATCH',
         match: path(false, 7),
         responses: [jsonResponse({ ...raw(7, 'closed'), state_reason: 'completed' })],
       },
@@ -51,7 +56,7 @@ describe('Hub state-only Issue updates', () => {
     await expect(
       client.updateIssue({ ...github, state: 'closed', state_reason: 'not_planned' }),
     ).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
-    expect(mock.calls.map((c) => c.method)).toEqual(['PATCH']);
+    expect(mock.calls.map((c) => c.method)).toEqual(['GET', 'PATCH']);
   });
   it('submits native Gitee progressing and returns native facts, not a board column', async () => {
     const { client, mock } = buildClient({}, [

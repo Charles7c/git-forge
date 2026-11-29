@@ -144,11 +144,11 @@ export function mapUsers(raw: unknown): UserRef[] | undefined {
 /**
  * Folds an AtomGit issue state into the binary contract.
  *
- * AtomGit reports `open` / `closed`; an unknown value is treated as
+ * AtomGit reports `open` or `opened` / `closed`; an unknown value is treated as
  * closed so it cannot masquerade as active.
  */
 export function mapIssueState(raw: unknown): IssueState {
-  return raw === 'open' ? 'open' : 'closed';
+  return raw === 'open' || raw === 'opened' ? 'open' : 'closed';
 }
 
 /**

@@ -17,6 +17,8 @@ import { requireCompleted, requirePullEdits } from '../write-confirmation.js';
 import { deleteResource } from '../delete-resource.js';
 import { commentResource } from '../comment-resource.js';
 import { issueLabelPayload } from '../issue-labels.js';
+import { issueForUpdate } from '../issue-identity.js';
+import { positiveDecimal } from '../../core/issue-number.js';
 import { confirmIssueUpdate } from '../issue-update.js';
 import { selectIssueRows } from '../issues.js';
 import { catalogRows, namedLabelPath, requireLabel } from '../labels.js';
@@ -248,12 +250,22 @@ class GitHubAdapter
   }
 
   async updateIssue(ctx: AdapterCtx, params: UpdateIssueInput): Promise<Issue> {
-    const labels = await issueLabelPayload(ctx.http, params, GITHUB_HEADERS);
-    const response = await ctx.http.request<unknown>({
-      method: 'PATCH',
+    const address = {
       path: `${REPO_PATH}/issues/{number}`,
       pathParams: { owner: params.owner, repo: params.repo, number: String(params.number) },
       headers: GITHUB_HEADERS,
+    };
+    const before = issueForUpdate(
+      ctx,
+      await ctx.http.request({ ...address, method: 'GET' }),
+      params,
+      { githubPreflight: true },
+    );
+    const labels = await issueLabelPayload(ctx.http, params, GITHUB_HEADERS);
+    const response = await ctx.http.request<unknown>({
+      ...address,
+      method: 'PATCH',
+      singleAttempt: true,
       body: {
         title: params.title,
         body: params.body,
@@ -263,7 +275,14 @@ class GitHubAdapter
         milestone: params.milestone,
       },
     });
-    return mapIssue(params.owner, params.repo, confirmIssueUpdate(ctx.http, response, params));
+    return mapIssue(
+      params.owner,
+      params.repo,
+      confirmIssueUpdate(ctx, response, params, {
+        verifiedId: positiveDecimal(before.id),
+        labelIds: Array.isArray(labels) ? labels : undefined,
+      }),
+    );
   }
 
   private readonly issueComment = commentResource('issues', mapComment, {

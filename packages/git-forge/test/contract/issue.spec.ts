@@ -133,6 +133,11 @@ describe.each(PROVIDERS)('issue contract (%s)', (provider) => {
     const source = data.issue as { number: string | number };
     const { client } = buildClient({}, [
       {
+        method: 'GET',
+        match: `/repos/${REPO.owner}/${REPO.repo}/issues/${source.number}`,
+        responses: [{ body: source }],
+      },
+      {
         method: 'PATCH',
         match: '/issues/',
         responses: [{ body: { ...source, title: 'contract: update' } }],

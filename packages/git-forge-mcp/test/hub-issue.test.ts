@@ -1,3 +1,4 @@
+import { githubIssueRoute } from '../../git-forge/test/helpers/githubIssueRoute.js';
 import { describe, expect, it } from 'vitest';
 import {
   connect,
@@ -18,6 +19,7 @@ describe('Hub existing MCP tools', () => {
         labels: ['bug'],
       };
       const fact = {
+        repository: { full_name: 'o/r' },
         number: 7,
         title: 'same',
         state,
@@ -25,6 +27,7 @@ describe('Hub existing MCP tools', () => {
         labels: [{ name: 'bug' }],
       };
       const h = await connect(fullConfig(), [
+        githubIssueRoute(7, { owner: 'o', repo: 'r' }),
         { match: '/labels?', responses: [{ body: [{ id: 7, name: 'bug' }] }] },
         { method: 'PATCH', match: '/issues/7', responses: [{ body: fact }] },
       ]);
@@ -41,8 +44,10 @@ describe('Hub existing MCP tools', () => {
             ? { state_reason: 'not_planned' }
             : { native_state: 'progressing' }),
         });
-        expect(h.mock.calls.map((c) => c.method)).toEqual(['GET', 'PATCH']);
-        expect(provider === 'github' ? h.mock.calls[1]!.json : h.mock.calls[1]!.form).toEqual(
+        expect(h.mock.calls.map((c) => c.method)).toEqual(
+          provider === 'github' ? ['GET', 'GET', 'PATCH'] : ['GET', 'PATCH'],
+        );
+        expect(provider === 'github' ? h.mock.calls.at(-1)!.json : h.mock.calls[1]!.form).toEqual(
           provider === 'github'
             ? { state: 'closed', state_reason: 'not_planned', labels: [{ id: 7 }] }
             : { repo: 'r', state: 'progressing', labels: 'bug' },

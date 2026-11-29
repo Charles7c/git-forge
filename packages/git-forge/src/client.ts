@@ -25,6 +25,7 @@
  * every gate failure is a hard zero-HTTP guarantee, which is what the tests
  * assert.
  */
+import { positiveDecimal } from './core/issue-number.js';
 import { getAdapter } from './adapters/index.js';
 import {
   GitForgeError,
@@ -265,6 +266,10 @@ function validateCreateIssue(params: CreateIssueParams): void {
 function validateUpdateIssue(params: UpdateIssueInput): void {
   assertRepoRef(params);
   assertNativeId('number', params.number);
+  if (params.provider === 'github' && positiveDecimal(params.number) === undefined)
+    throw invalidArgumentError(
+      'Invalid GitHub Issue number: expected a positive safe decimal integer',
+    );
   assertOptionalNonEmpty('title', params.title);
   assertOptionalString('body', params.body);
   assertOptionalOneOf('state', params.state, ['open', 'closed', 'progressing']);
@@ -294,6 +299,8 @@ function validateUpdateIssue(params: UpdateIssueInput): void {
     throw invalidArgumentError('Expected a positive safe numeric issue number');
   assertOptionalPositiveInt('milestone', params.milestone);
   assertStringArray('labels', params.labels);
+  if (params.labels && new Set(params.labels).size !== params.labels.length)
+    throw invalidArgumentError('Duplicate Issue label targets');
 }
 
 function validateListComments(params: ListCommentsParams): void {

@@ -61,6 +61,8 @@ export interface HttpRequestSpec {
   method: HttpMethod;
   /** An endpoint that acknowledges success with an empty 200 instead of a JSON entity. */
   allowEmptyOk?: boolean;
+  /** Do not replay a checked mutation, even when the transport normally retries writes. */
+  singleAttempt?: boolean;
   /**
    * Path template appended to the provider base URL, e.g.
    * `/repos/{owner}/{repo}/issues`.
@@ -240,6 +242,7 @@ export class HttpClient {
 
       const { error, retryAfterMs } = outcome;
       lastError = error;
+      if (spec.singleAttempt) throw error;
 
       const retryable = shouldRetry({
         attempt,
