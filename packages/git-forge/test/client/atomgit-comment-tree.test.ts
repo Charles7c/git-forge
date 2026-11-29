@@ -44,6 +44,73 @@ it('flattens ordinary replies in tree/page order and deduplicates roots without 
   ]);
 });
 
+it.each<Record<string, string>>([{ total_page: '3' }, { link: '<?page=3>; rel="last"' }])(
+  'visits a promised page before any reply has been seen (%o)',
+  async (headers) => {
+    const responses = [
+      jsonResponse([typed(10)], { headers }),
+      jsonResponse([]),
+      jsonResponse([{ ...typed(11), reply: [typed(12)] }, typed(12)]),
+    ];
+    const { client, mock } = buildClient({}, [
+      { match: ordinary, responses: [...responses, ...responses] },
+      { method: 'GET', match: detail, responses: [jsonResponse(row(12))] },
+    ]);
+    const comments = await client.listPullRequestComments({ ...list, maxPages: 3 });
+    expect(comments.map((c) => c.id)).toEqual([10, 11, 12]);
+    await expect(client.getPullRequestComment(key)).resolves.toMatchObject({ id: 12 });
+    const pages = [
+      ['pr_comment', '1'],
+      ['pr_comment', '2'],
+      ['pr_comment', '3'],
+    ];
+    expect(trace(mock.calls)).toEqual([...pages, ['GET', undefined], ...pages]);
+  },
+);
+
+it.each([
+  ['atomgit', 2],
+  ['gitee', 3],
+] as const)(
+  'preserves display truncation and legacy paging for %s with budget %i',
+  async (provider, maxPages) => {
+    const { client, mock } = buildClient({}, [
+      {
+        match: ordinary,
+        responses: [
+          jsonResponse([typed(10)], { headers: { total_page: '3' } }),
+          jsonResponse([]),
+          jsonResponse([typed(11)]),
+        ],
+      },
+    ]);
+    expect(
+      (await client.listPullRequestComments({ ...list, provider, maxPages })).map((c) => c.id),
+    ).toEqual([10]);
+    expect(mock.calls.map((c) => [c.method, new URL(c.url).searchParams.get('page')])).toEqual([
+      ['GET', '1'],
+      ['GET', '2'],
+    ]);
+  },
+);
+
+it('does not authorize a delete on a budget-truncated flat membership proof', async () => {
+  const { client, mock } = buildClient({}, [
+    { method: 'GET', match: detail, responses: [jsonResponse(row(12))] },
+    {
+      match: ordinary,
+      responses: [jsonResponse([typed(12)], { headers: { total_page: '101' } }), jsonResponse([])],
+    },
+  ]);
+  await expect(client.deletePullRequestComment(key)).rejects.toMatchObject({
+    code: 'PAGINATION_LIMIT',
+  });
+  expect(trace(mock.calls)).toEqual([
+    ['GET', undefined],
+    ...Array.from({ length: 100 }, (_, i) => ['pr_comment', String(i + 1)]),
+  ]);
+});
+
 it('counts paginated roots, not replies, for the page-size probe', async () => {
   const { client, mock } = buildClient({}, [
     {

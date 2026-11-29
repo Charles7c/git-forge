@@ -367,7 +367,8 @@ export async function collectEvidencePages<T>(
     // bound is not proof of termination either: inspect the current page too.
     if (strict || needsProof) requiredPage = Math.max(requiredPage, strictPageBound(signals));
     if (!strict && needsProof) signals.totalPage = readTotalPage(response.headers);
-    if (strict ? page >= requiredPage : !resolveNextPage(signals)) {
+    // Even before a tree requires strict proof, visit promised pages within the budget.
+    if (page >= requiredPage && (strict || !resolveNextPage(signals))) {
       break;
     }
     if (strict && page === maxPages) {
