@@ -1,18 +1,20 @@
 /**
- * Issue tools: list / get / create / update and the comment pair.
+ * Issue tools: issues, label events and ordinary conversation comments.
  *
  * Each handler does exactly four things — zod has already validated, so it maps
  * arguments onto the SDK call, awaits it, and lets `wrap` turn the outcome into
  * an MCP result. No platform logic lives here: the facade and adapters own that.
  */
+import type { UpdateIssueInput } from '@charles7c/git-forge';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
+import { registerCommentResource } from './comment-resource.js';
 import { wrap } from '../errors.js';
 import type { ToolContext } from './index.js';
 import { composeDescription, platformSummary, LISTING_NOTE, WRITE_NOTE } from './descriptions.js';
 import { issueNumberSchema, labelsSchema, maxPagesSchema, repoSchemas, z } from './schemas.js';
 
-/** Registers the six issue tools. */
+/** Registers the issue tools. */
 export function registerIssueTools(server: McpServer, ctx: ToolContext): void {
   const { snapshot } = ctx;
 
@@ -130,30 +132,30 @@ export function registerIssueTools(server: McpServer, ctx: ToolContext): void {
         },
         ctx.readonly,
       ),
-      inputSchema: {
+      inputSchema: z.strictObject({
         ...repoSchemas,
         number: issueNumberSchema,
         title: z.string().min(1).optional().describe('New title.'),
         body: z.string().optional().describe('New body (Markdown).'),
-        state: z.enum(['open', 'closed']).optional().describe('New state.'),
-        labels: labelsSchema,
+        state: z
+          .enum(['open', 'closed', 'progressing'])
+          .optional()
+          .describe('progressing is Gitee-only.'),
+        state_reason: z
+          .enum(['completed', 'not_planned'])
+          .optional()
+          .describe(
+            'GitHub only, with state: closed; ignored upstream without a state transition.',
+          ),
+        labels: labelsSchema.describe(
+          'Full target set of existing repository labels; omit to leave untouched. Only GitHub can clear with [].',
+        ),
         milestone: z.number().int().positive().optional().describe('Milestone number.'),
-      },
+      }),
     },
-    (args) =>
-      wrap(() =>
-        ctx.client.updateIssue({
-          provider: args.provider,
-          owner: args.owner,
-          repo: args.repo,
-          number: args.number,
-          title: args.title,
-          body: args.body,
-          state: args.state,
-          labels: args.labels,
-          milestone: args.milestone,
-        }),
-      ),
+    // JSON tool schemas cannot express provider-dependent call types to TypeScript.
+    // Forward every validated field: the SDK applies the same runtime gates as for JS callers.
+    (args) => wrap(() => ctx.client.updateIssue(args as UpdateIssueInput)),
   );
 
   server.registerTool(
@@ -251,4 +253,5 @@ export function registerIssueTools(server: McpServer, ctx: ToolContext): void {
         }),
       ),
   );
+  registerCommentResource(server, ctx, 'Issue');
 }

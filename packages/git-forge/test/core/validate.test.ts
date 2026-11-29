@@ -41,26 +41,26 @@ function capture(fn: () => void): GitForgeError {
 }
 
 describe('CAPABILITY_IDS', () => {
-  it('has exactly 29 entries', () => {
-    expect(CAPABILITY_IDS).toHaveLength(29);
+  it('has exactly 39 entries', () => {
+    expect(CAPABILITY_IDS).toHaveLength(39);
   });
 
   it('contains no duplicates', () => {
-    expect(new Set(CAPABILITY_IDS).size).toBe(29);
+    expect(new Set(CAPABILITY_IDS).size).toBe(39);
   });
 
-  it('is grouped as Issue 7 / PR 6 / Repo 5 / Files 4 / Branch 2 / Commit 2 / Release 1 / Label 2', () => {
+  it('is grouped as Issue 10 / PR 10 / Repo 5 / Files 4 / Branch 2 / Commit 2 / Release 1 / Label 5', () => {
     const count = (prefix: string): number =>
       CAPABILITY_IDS.filter((id) => id.startsWith(prefix)).length;
-    expect(count('issues.')).toBe(7);
-    expect(count('pulls.')).toBe(6);
+    expect(count('issues.')).toBe(10);
+    expect(count('pulls.')).toBe(10);
     expect(count('repos.')).toBe(5);
     expect(count('files.')).toBe(4);
     expect(count('branches.')).toBe(2);
     expect(count('commits.')).toBe(2);
     expect(count('releases.')).toBe(1);
-    expect(count('labels.')).toBe(2);
-    expect(7 + 6 + 5 + 4 + 2 + 2 + 1 + 2).toBe(29);
+    expect(count('labels.')).toBe(5);
+    expect(10 + 10 + 5 + 4 + 2 + 2 + 1 + 5).toBe(39);
   });
 
   it('lists the exact expected identifiers', () => {
@@ -95,6 +95,16 @@ describe('CAPABILITY_IDS', () => {
         'releases.list',
         'labels.list',
         'labels.create',
+        'labels.get',
+        'labels.update',
+        'labels.delete',
+        'pulls.update',
+        'issues.getComment',
+        'issues.updateComment',
+        'issues.deleteComment',
+        'pulls.getComment',
+        'pulls.updateComment',
+        'pulls.deleteComment',
       ].sort(),
     );
   });
@@ -107,8 +117,8 @@ describe('CAPABILITY_IDS', () => {
 });
 
 describe('WRITE_CAPABILITIES', () => {
-  it('holds exactly 13 capabilities', () => {
-    expect(WRITE_CAPABILITIES.size).toBe(13);
+  it('holds exactly 20 capabilities', () => {
+    expect(WRITE_CAPABILITIES.size).toBe(20);
   });
 
   it('lists the exact write operations', () => {
@@ -127,6 +137,13 @@ describe('WRITE_CAPABILITIES', () => {
         'files.pushFiles',
         'branches.create',
         'labels.create',
+        'labels.update',
+        'labels.delete',
+        'pulls.update',
+        'issues.updateComment',
+        'issues.deleteComment',
+        'pulls.updateComment',
+        'pulls.deleteComment',
       ].sort(),
     );
   });
@@ -139,7 +156,7 @@ describe('WRITE_CAPABILITIES', () => {
 
   it('excludes every read capability', () => {
     const reads = CAPABILITY_IDS.filter((id) => !WRITE_CAPABILITIES.has(id));
-    expect(reads).toHaveLength(16);
+    expect(reads).toHaveLength(19);
     expect(reads).toContain('issues.list');
     expect(reads).toContain('repos.getFileContents');
     expect(reads).toContain('commits.get');
@@ -156,7 +173,7 @@ describe('WRITE_CAPABILITIES', () => {
 });
 
 describe('PARAM_CAPABILITY_IDS', () => {
-  it('has exactly the five documented entries', () => {
+  it('has exactly the eleven documented entries', () => {
     expect([...PARAM_CAPABILITY_IDS].sort()).toEqual(
       [
         'pulls.list.headFilter',
@@ -164,6 +181,12 @@ describe('PARAM_CAPABILITY_IDS', () => {
         'issues.list.milestoneFilter',
         'files.pushFiles.atomic',
         'repos.listStargazers.timestamps',
+        'labels.update.description',
+        'pulls.update.state',
+        'issues.update.progressing',
+        'issues.update.stateReason',
+        'issues.update.clearLabels',
+        'issues.update.commaLabel',
       ].sort(),
     );
   });
@@ -177,7 +200,7 @@ describe('PARAM_CAPABILITY_IDS', () => {
 
   it('has a compile-time type matching the runtime list', () => {
     const ids: ParamCapabilityId[] = [...PARAM_CAPABILITY_IDS];
-    expect(ids).toHaveLength(5);
+    expect(ids).toHaveLength(11);
   });
 });
 

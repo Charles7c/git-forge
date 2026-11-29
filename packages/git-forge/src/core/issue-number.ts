@@ -10,3 +10,10 @@ export function issueNumberFields(number: string): Pick<Issue, 'number' | 'numbe
   }
   return { number };
 }
+
+/** Only exact decimal digits or a positive safe integer; never coerce other JS values. */
+export function positiveDecimal(value: unknown): number | undefined {
+  const n =
+    typeof value === 'string' && value.length > 0 && !/\D/.test(value) ? Number(value) : value;
+  return typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? n : undefined;
+}

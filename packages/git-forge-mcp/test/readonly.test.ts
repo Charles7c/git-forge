@@ -38,7 +38,7 @@ describe('read-only mode', () => {
     { GITKIT_READONLY: '1' },
     { GIT_FORGE_READONLY: '1', GITKIT_READONLY: '0' },
     { GIT_FORGE_READONLY: '0', GITKIT_READONLY: '1' },
-  ])('blocks all 14 write tools with zero HTTP for %o', async (env) => {
+  ])('blocks all 20 write tools with zero HTTP for %o', async (env) => {
     harness = await connect(
       readConfig({
         ...env,
@@ -49,7 +49,7 @@ describe('read-only mode', () => {
       WOULD_SUCCEED,
     );
 
-    expect(WRITE_CAPABILITIES.size).toBe(13);
+    expect(WRITE_CAPABILITIES.size).toBe(20);
 
     const calls: { name: string; arguments: Record<string, unknown> }[] = [
       {
@@ -121,6 +121,34 @@ describe('read-only mode', () => {
         name: 'git_create_label',
         arguments: { provider: 'github', owner: 'o', repo: 'r', name: '5.0.0', color: '#d73a4a' },
       },
+      {
+        name: 'git_update_label',
+        arguments: { provider: 'github', owner: 'o', repo: 'r', name: 'bug', color: 'abc' },
+      },
+      {
+        name: 'git_delete_label',
+        arguments: { provider: 'github', owner: 'o', repo: 'r', name: 'bug' },
+      },
+      {
+        name: 'git_update_pull_request',
+        arguments: { provider: 'github', owner: 'o', repo: 'r', number: 1, title: 'edited' },
+      },
+      {
+        name: 'git_update_issue_comment',
+        arguments: { provider: 'github', owner: 'o', repo: 'r', commentId: 1, body: 'edit' },
+      },
+      {
+        name: 'git_delete_issue_comment',
+        arguments: { provider: 'github', owner: 'o', repo: 'r', commentId: 1 },
+      },
+      {
+        name: 'git_update_pull_request_comment',
+        arguments: { provider: 'github', owner: 'o', repo: 'r', commentId: 1, body: 'edit' },
+      },
+      {
+        name: 'git_delete_pull_request_comment',
+        arguments: { provider: 'github', owner: 'o', repo: 'r', commentId: 1 },
+      },
       // `ensure_label` composes list + create, so it must be blocked by the same
       // gate as a bare create rather than slipping through as a read.
       {
@@ -129,9 +157,9 @@ describe('read-only mode', () => {
       },
     ];
 
-    // 13 tools: create_or_update_file covers files.create and files.update, and
+    // 20 tools: create_or_update_file covers files.create and files.update, and
     // ensure_label is a composition over labels.create rather than a capability.
-    expect(calls).toHaveLength(13);
+    expect(calls).toHaveLength(20);
 
     for (const call of calls) {
       const result = await harness.client.callTool(call);

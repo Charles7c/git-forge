@@ -130,15 +130,30 @@ describe.each(PROVIDERS)('issue contract (%s)', (provider) => {
   });
 
   it('updates an issue and maps the response', async () => {
-    const { client } = buildClient({}, routes);
-    const source = (data.issues as { number?: string | number }[])[0];
+    const source = data.issue as { number: string | number };
+    const { client } = buildClient({}, [
+      {
+        method: 'GET',
+        match: `/repos/${REPO.owner}/${REPO.repo}/issues/${source.number}`,
+        responses: [{ body: source }],
+      },
+      {
+        method: 'PATCH',
+        match: '/issues/',
+        responses: [{ body: { ...source, title: 'contract: update' } }],
+      },
+    ]);
     const issue = await client.updateIssue({
       provider,
       ...REPO,
-      number: source?.number ?? 1,
+      number: source.number,
       title: 'contract: update',
     });
-    expect(issue.provider).toBe(provider);
+    expect(issue).toMatchObject({
+      provider,
+      title: 'contract: update',
+      number: String(source.number),
+    });
   });
 
   it('lists issue comments', async () => {

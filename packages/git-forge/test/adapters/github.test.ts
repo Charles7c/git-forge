@@ -39,9 +39,9 @@ async function expectGitForgeError(promise: Promise<unknown>): Promise<GitForgeE
 }
 
 describe('github adapter capability table', () => {
-  it('declares all 29 method-level capabilities', () => {
+  it('declares all 39 method-level capabilities', () => {
     expectCompleteCapabilityTable(githubAdapter);
-    expect(Object.keys(githubAdapter.capabilities)).toHaveLength(29);
+    expect(Object.keys(githubAdapter.capabilities)).toHaveLength(39);
     expect(Object.keys(githubAdapter.capabilities)).toHaveLength(CAPABILITY_IDS.length);
   });
 

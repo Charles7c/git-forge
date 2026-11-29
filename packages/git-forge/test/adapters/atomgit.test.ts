@@ -38,7 +38,7 @@ async function expectGitForgeError(promise: Promise<unknown>): Promise<GitForgeE
 }
 
 describe('atomgit adapter capability table', () => {
-  it('declares all 29 capabilities with pushFiles as the only gap', () => {
+  it('declares all 39 capabilities with pushFiles as the only gap', () => {
     expectCompleteCapabilityTable(atomgitAdapter);
     expect(Object.keys(atomgitAdapter.capabilities)).toHaveLength(CAPABILITY_IDS.length);
 
@@ -134,10 +134,14 @@ describe('atomgit adapter issues', () => {
   });
 
   it('translates contract state values into close/reopen', async () => {
-    const issue = await fixture('issue');
+    const issue = (await fixture('issue')) as Record<string, unknown>;
     const { ctx, mock } = buildHarness(atomgitAdapter);
     mock.setRoutes([
-      { match: '/repos/example-org/issues/205', method: 'PATCH', responses: [jsonResponse(issue)] },
+      {
+        match: '/repos/example-org/issues/205',
+        method: 'PATCH',
+        responses: [jsonResponse({ ...issue, title: 't', state: 'closed' })],
+      },
     ]);
 
     await atomgitAdapter.updateIssue(
@@ -153,6 +157,13 @@ describe('atomgit adapter issues', () => {
     expect(mock.calls[0]?.json).toMatchObject({ repo: 'demo-kit', title: 't', state: 'close' });
 
     mock.reset();
+    mock.setRoutes([
+      {
+        match: '/repos/example-org/issues/205',
+        method: 'PATCH',
+        responses: [jsonResponse({ ...issue, title: 't', state: 'open' })],
+      },
+    ]);
     await atomgitAdapter.updateIssue(
       ctx,
       withProvider({
@@ -167,11 +178,15 @@ describe('atomgit adapter issues', () => {
   });
 
   it('backfills title with one extra read when the caller omits it', async () => {
-    const issue = await fixture('issue');
+    const issue = (await fixture('issue')) as Record<string, unknown>;
     const { ctx, mock } = buildHarness(atomgitAdapter);
     mock.setRoutes([
       { match: '/issues/205', method: 'GET', responses: [jsonResponse(issue)] },
-      { match: '/repos/example-org/issues/205', method: 'PATCH', responses: [jsonResponse(issue)] },
+      {
+        match: '/repos/example-org/issues/205',
+        method: 'PATCH',
+        responses: [jsonResponse({ ...issue, state: 'closed' })],
+      },
     ]);
 
     await atomgitAdapter.updateIssue(
@@ -768,7 +783,11 @@ describe('AtomGit PR detail and conversation links', () => {
       webBaseUrl: 'https://forge.example.invalid',
     });
     mock.setRoutes([
-      { match: '/pulls/7/comments', method: 'GET', responses: [jsonResponse([{ id: 4 }])] },
+      {
+        match: '/pulls/7/comments',
+        method: 'GET',
+        responses: [jsonResponse([{ id: 4, comment_type: 'pr_comment' }])],
+      },
       { match: '/pulls/7/comments', method: 'POST', responses: [jsonResponse({ id: 5 })] },
     ]);
     const args = withProvider({ owner: 'o', repo: 'r', number: 7, body: 'note' });

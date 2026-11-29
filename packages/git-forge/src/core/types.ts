@@ -88,7 +88,7 @@ export interface Issue extends ModelIdentity {
    *
    * Gitee reports four values (`open`, `progressing`, `closed`, `rejected`) and
    * folds two of them into each normalized state; `progressing` is active work,
-   * `rejected` is abandoned work. AtomGit reports `open` / `closed`. GitHub has
+   * `rejected` is abandoned work. AtomGit returns `open` or `opened` for active Issues and `closed` otherwise. GitHub has
    * no separate native state, so the field is omitted there rather than echoing
    * {@link Issue.state}.
    */
@@ -102,6 +102,8 @@ export interface Issue extends ModelIdentity {
    * report `待办的`, so it must not be read as an open/closed signal.
    */
   state_label?: string;
+  /** Verbatim native `issue_state` if supplied, never derived from state_label. */
+  issue_state?: string;
   /**
    * GitHub's `state_reason` (`completed`, `not_planned`, `duplicate`, `reopened`).
    *
@@ -390,21 +392,28 @@ export interface Comment extends ModelIdentity {
 
 /** Runtime list of every method-level capability, grouped by domain. */
 export const CAPABILITY_IDS = [
-  // Issue (7)
+  // Issue (10)
   'issues.list',
   'issues.get',
   'issues.create',
   'issues.update',
   'issues.listComments',
   'issues.createComment',
+  'issues.getComment',
+  'issues.updateComment',
+  'issues.deleteComment',
   'issues.listEvents',
-  // Pull request (6)
+  // Pull request (10)
   'pulls.list',
   'pulls.get',
   'pulls.create',
+  'pulls.update',
   'pulls.merge',
   'pulls.listComments',
   'pulls.createComment',
+  'pulls.getComment',
+  'pulls.updateComment',
+  'pulls.deleteComment',
   // Repository (5)
   'repos.list',
   'repos.get',
@@ -424,13 +433,16 @@ export const CAPABILITY_IDS = [
   'commits.get',
   // Release (1)
   'releases.list',
-  // Label (2)
+  // Label (5)
   'labels.list',
   'labels.create',
+  'labels.get',
+  'labels.update',
+  'labels.delete',
 ] as const;
 
 /**
- * The 29 method-level capabilities delivered by v0.2.0.
+ * The method-level capabilities offered by the SDK.
  *
  * Derived from {@link CAPABILITY_IDS}, so the type and the runtime list cannot
  * drift apart.
@@ -444,6 +456,12 @@ export const PARAM_CAPABILITY_IDS = [
   'issues.list.milestoneFilter',
   'files.pushFiles.atomic',
   'repos.listStargazers.timestamps',
+  'labels.update.description',
+  'pulls.update.state',
+  'issues.update.progressing',
+  'issues.update.stateReason',
+  'issues.update.clearLabels',
+  'issues.update.commaLabel',
 ] as const;
 
 /**
@@ -524,6 +542,26 @@ export interface UpdateIssueParams extends RepoRef {
   milestone?: number;
 }
 
+/** GitHub closure reasons supported as write intents; observed reasons remain open-ended. */
+export type GitHubIssueCloseReason = 'completed' | 'not_planned';
+
+/** Gitee's ordinary update endpoint does not list `rejected`. */
+export type GiteeIssueWriteState = IssueState | 'progressing';
+
+/** Common calls keep accepting a dynamic provider. Native intents require a known provider. */
+export type UpdateIssueInput =
+  | (UpdateIssueParams & { provider: Provider; state_reason?: never })
+  | (Omit<UpdateIssueParams, 'state'> & {
+      provider: 'gitee';
+      state?: GiteeIssueWriteState;
+      state_reason?: never;
+    })
+  | (UpdateIssueParams & {
+      provider: 'github';
+      state: 'closed';
+      state_reason: GitHubIssueCloseReason;
+    });
+
 /** Parameters of `listIssueComments` and `listPullRequestComments`. */
 export interface ListCommentsParams extends RepoRef, ListOptions {
   number: NativeId;
@@ -534,6 +572,29 @@ export interface CreateCommentParams extends RepoRef {
   number: NativeId;
   body: string;
 }
+
+/** Identifies an issue or pull-request conversation comment, not its parent. */
+export interface GetCommentParams extends RepoRef {
+  commentId: number;
+}
+
+/** Optional parent evidence for sparse PR comment detail; it never replaces the comment ID. */
+export interface GetPullRequestCommentParams extends GetCommentParams {
+  pullNumber?: number;
+}
+
+/** Edit a PR conversation comment, optionally verifying membership of a known PR. */
+export interface UpdatePullRequestCommentParams extends GetPullRequestCommentParams {
+  body: string;
+}
+
+/** Replaces the comment text without changing its parent. */
+export interface UpdateCommentParams extends GetCommentParams {
+  body: string;
+}
+
+/** Parameters of `deleteIssueComment` and `deletePullRequestComment`. */
+export type DeleteCommentParams = GetCommentParams;
 
 /** Parameters of `listPullRequests`. */
 export interface ListPullRequestsParams extends RepoRef, ListOptions {
@@ -560,6 +621,13 @@ export interface CreatePullRequestParams extends RepoRef {
   base: string;
   body?: string;
   draft?: boolean;
+}
+
+/** Editable PR fields. State transitions require a documented platform mapping. */
+export interface UpdatePullRequestParams extends GetPullRequestParams {
+  title?: string;
+  body?: string;
+  state?: PullRequestState;
 }
 
 /** Parameters of `mergePullRequest`. */
@@ -602,6 +670,21 @@ export interface ListLabelsParams extends RepoRef, ListOptions {
   /** Reject with `PAGINATION_LIMIT` if the page budget may truncate the list. */
   requireComplete?: boolean;
 }
+
+/** Identifies a repository task label by its current name. */
+export interface GetLabelParams extends RepoRef {
+  name: string;
+}
+
+/** Edits only supplied fields; description is supported only on GitHub. */
+export interface UpdateLabelParams extends GetLabelParams {
+  newName?: string;
+  color?: string;
+  description?: string;
+}
+
+/** Parameters of `deleteLabel`. */
+export type DeleteLabelParams = GetLabelParams;
 
 /** Parameters of `createLabel`. */
 export interface CreateLabelParams extends RepoRef {

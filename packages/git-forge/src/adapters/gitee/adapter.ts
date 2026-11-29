@@ -1,3 +1,4 @@
+import { requireCompleted, requirePullEdits } from '../write-confirmation.js';
 /**
  * Gitee adapter: endpoint assembly plus Gitee-specific semantics.
  *
@@ -15,8 +16,13 @@
  *   missing file path answers `200 + []` rather than 404, so existence can never
  *   be decided from the status code.
  */
+import { deleteResource } from '../delete-resource.js';
+import { pullConversationRows } from '../comment-identity.js';
+import { commentResource } from '../comment-resource.js';
+import { issueLabelPayload } from '../issue-labels.js';
+import { confirmIssueUpdate } from '../issue-update.js';
 import { selectIssueRows } from '../issues.js';
-import { labelKeyOf, selectLabelRows } from '../labels.js';
+import { catalogRows, namedLabelPath, requireLabel } from '../labels.js';
 import { sortEventsOldestFirst } from '../events.js';
 import { collectPullRequests, pullFromResponse } from '../pulls.js';
 import type { HttpResponse } from '../../core/http.js';
@@ -69,8 +75,12 @@ import type {
   CreateCommentParams,
   CreateIssueParams,
   CreateLabelParams,
+  GetLabelParams,
+  UpdateLabelParams,
+  DeleteLabelParams,
   CreateOrUpdateFileParams,
   CreatePullRequestParams,
+  UpdatePullRequestParams,
   CreateRepositoryParams,
   DeleteFileParams,
   FileContent,
@@ -96,7 +106,7 @@ import type {
   PullRequest,
   Release,
   Repository,
-  UpdateIssueParams,
+  UpdateIssueInput,
 } from '../../core/types.js';
 
 /** The two platform states folded into the contract's `open`. */
@@ -222,9 +232,12 @@ class GiteeAdapter
     return mapIssue(params.owner, params.repo, response.json);
   }
 
-  async updateIssue(ctx: AdapterCtx, params: WithProvider<UpdateIssueParams>): Promise<Issue> {
+  async updateIssue(ctx: AdapterCtx, params: UpdateIssueInput): Promise<Issue> {
+    const labels = await issueLabelPayload(ctx.http, params);
     const response = await ctx.http.request<unknown>({
       method: 'PATCH',
+      singleAttempt: true,
+      paramsIn: 'form',
       path: '/repos/{owner}/issues/{number}',
       pathParams: { owner: params.owner, number: String(params.number) },
       body: {
@@ -232,12 +245,21 @@ class GiteeAdapter
         title: params.title,
         body: params.body,
         state: params.state,
-        labels: joinLabels(params.labels),
+        labels,
         milestone: params.milestone,
       },
     });
-    return mapIssue(params.owner, params.repo, response.json);
+    return mapIssue(params.owner, params.repo, confirmIssueUpdate(ctx, response, params));
   }
+
+  private readonly issueComment = commentResource('issues', mapComment, { paramsIn: 'form' });
+  private readonly pullComment = commentResource('pulls', mapComment, { paramsIn: 'form' });
+  readonly getIssueComment = this.issueComment.get;
+  readonly updateIssueComment = this.issueComment.update;
+  readonly deleteIssueComment = this.issueComment.delete;
+  readonly getPullRequestComment = this.pullComment.get;
+  readonly updatePullRequestComment = this.pullComment.update;
+  readonly deletePullRequestComment = this.pullComment.delete;
 
   async listIssueComments(
     ctx: AdapterCtx,
@@ -324,12 +346,14 @@ class GiteeAdapter
   async getPullRequest(
     ctx: AdapterCtx,
     params: WithProvider<GetPullRequestParams>,
+    edits?: UpdatePullRequestParams,
   ): Promise<PullRequest> {
     const response = await ctx.http.request<unknown>({
       method: 'GET',
       path: `${REPO_PATH}/pulls/{number}`,
       pathParams: { ...repoParams(params.owner, params.repo), number: String(params.number) },
     });
+    if (edits) requirePullEdits(ctx.http, response, edits);
     return pullFromResponse(mapPullRequest, ctx, params, response, {
       expectedNumber: params.number,
     });
@@ -352,6 +376,25 @@ class GiteeAdapter
       },
     });
     return pullFromResponse(mapPullRequest, ctx, params, response);
+  }
+
+  async updatePullRequest(
+    ctx: AdapterCtx,
+    params: WithProvider<UpdatePullRequestParams>,
+  ): Promise<PullRequest> {
+    const response = await ctx.http.request({
+      method: 'PATCH',
+      path: `${REPO_PATH}/pulls/{number}`,
+      pathParams: { owner: params.owner, repo: params.repo, number: String(params.number) },
+      paramsIn: 'form',
+      body: { title: params.title, body: params.body, state: params.state },
+    });
+    requireCompleted(ctx.http, response);
+    if (response.status === 204) return this.getPullRequest(ctx, params, params);
+    requirePullEdits(ctx.http, response, params);
+    return pullFromResponse(mapPullRequest, ctx, params, response, {
+      expectedNumber: params.number,
+    });
   }
 
   async mergePullRequest(
@@ -386,7 +429,8 @@ class GiteeAdapter
       params.number,
     );
     // Gitee serves pull-request discussions from their own endpoint.
-    return this.listComments(ctx, params, `${REPO_PATH}/pulls/{number}/comments`, parentUrl);
+    const rows = await pullConversationRows(ctx, params);
+    return rows.map((row) => mapComment(params.owner, params.repo, row, parentUrl));
   }
 
   async createPullRequestComment(
@@ -631,22 +675,47 @@ class GiteeAdapter
   /* Label                                                                  */
   /* ---------------------------------------------------------------------- */
 
-  async listLabels(ctx: AdapterCtx, params: WithProvider<ListLabelsParams>): Promise<Label[]> {
-    const entries = await collectPages<unknown>(
-      ctx.http,
-      {
-        method: 'GET',
-        path: `${REPO_PATH}/labels`,
-        pathParams: repoParams(params.owner, params.repo),
-      },
-      {
-        maxPages: params.maxPages,
-        requireComplete: params.requireComplete,
-        selectItems: (raw, { response }) =>
-          selectLabelRows(ctx.http, response, params.requireComplete),
-        keyOf: labelKeyOf(),
-      },
+  async getLabel(
+    ctx: AdapterCtx,
+    params: WithProvider<GetLabelParams>,
+    edits?: UpdateLabelParams,
+  ): Promise<Label> {
+    const response = await ctx.http.request({ method: 'GET', ...namedLabelPath(params) });
+    return mapLabel(
+      params.owner,
+      params.repo,
+      requireLabel(ctx.http, response, params.name, edits),
     );
+  }
+
+  async updateLabel(ctx: AdapterCtx, params: WithProvider<UpdateLabelParams>): Promise<Label> {
+    if (params.description !== undefined)
+      throw unsupportedCapabilityError('gitee', 'labels.update.description');
+    const response = await ctx.http.request({
+      method: 'PATCH',
+      ...namedLabelPath(params),
+      paramsIn: 'form',
+      body: {
+        name: params.newName,
+        color: params.color === undefined ? undefined : labelColorForGitee(params.color),
+      },
+    });
+    requireCompleted(ctx.http, response);
+    if (response.status === 204)
+      return this.getLabel(ctx, { ...params, name: params.newName ?? params.name }, params);
+    return mapLabel(
+      params.owner,
+      params.repo,
+      requireLabel(ctx.http, response, params.newName ?? params.name, params),
+    );
+  }
+
+  async deleteLabel(ctx: AdapterCtx, params: WithProvider<DeleteLabelParams>): Promise<void> {
+    await deleteResource(ctx.http, namedLabelPath(params));
+  }
+
+  async listLabels(ctx: AdapterCtx, params: WithProvider<ListLabelsParams>): Promise<Label[]> {
+    const entries = await catalogRows(ctx.http, params);
     return entries.map((entry) => mapLabel(params.owner, params.repo, entry));
   }
 

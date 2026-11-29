@@ -44,7 +44,7 @@ function stateOf(call: MockCall): string | null {
 }
 
 describe('gitee adapter capability table', () => {
-  it('declares all 29 method-level capabilities with stargazer listing as the only gap', () => {
+  it('declares all 39 method-level capabilities with stargazer listing as the only gap', () => {
     expectCompleteCapabilityTable(giteeAdapter);
     expect(Object.keys(giteeAdapter.capabilities)).toHaveLength(CAPABILITY_IDS.length);
 
@@ -186,13 +186,14 @@ describe('gitee adapter issues', () => {
   });
 
   it('updates an issue through the owner-scoped path', async () => {
-    const issue = await fixture('issue');
+    const issue = (await fixture('issue')) as Record<string, unknown>;
     const { ctx, mock } = buildHarness(giteeAdapter);
     mock.setRoutes([
+      { match: '/labels?', method: 'GET', responses: [jsonResponse([{ name: 'bug' }])] },
       {
         match: '/repos/example-org/issues/IEXA01',
         method: 'PATCH',
-        responses: [jsonResponse(issue)],
+        responses: [jsonResponse({ ...issue, state: 'closed', labels: [{ name: 'bug' }] })],
       },
     ]);
 
@@ -207,8 +208,8 @@ describe('gitee adapter issues', () => {
       }),
     );
 
-    expect(mock.calls[0]?.url).toBe('https://gitee.com/api/v5/repos/example-org/issues/IEXA01');
-    expect(mock.calls[0]?.json).toMatchObject({ repo: 'demo-kit', state: 'closed', labels: 'bug' });
+    expect(mock.calls[1]?.url).toBe('https://gitee.com/api/v5/repos/example-org/issues/IEXA01');
+    expect(mock.calls[1]?.form).toMatchObject({ repo: 'demo-kit', state: 'closed', labels: 'bug' });
   });
 
   it('falls back to the parent issue URL for comment html_url', async () => {
@@ -471,7 +472,7 @@ describe('gitee adapter pull requests', () => {
   });
 
   it('reads pull-request comments from the pull endpoint', async () => {
-    const comments = await fixture('comments');
+    const comments = await fixture('pull-comments');
     const { ctx, mock } = buildHarness(giteeAdapter);
     mock.setRoutes([{ match: '/pulls/304/comments', responses: [jsonResponse(comments)] }]);
 

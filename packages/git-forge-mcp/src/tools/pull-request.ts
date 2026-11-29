@@ -1,11 +1,12 @@
 /**
- * Pull-request tools: list / get / create / merge and the comment pair.
+ * Pull-request tools: list, read, create, update, merge and conversation comments.
  *
  * `git_list_pull_requests` uses the generated description so the AtomGit
  * head-filter gap is stated from `ParamCapabilityTable` rather than typed by hand.
  */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
+import { registerCommentResource } from './comment-resource.js';
 import { wrap } from '../errors.js';
 import type { ToolContext } from './index.js';
 import {
@@ -17,7 +18,7 @@ import {
 } from './descriptions.js';
 import { labelsSchema, maxPagesSchema, pullNumberSchema, repoSchemas, z } from './schemas.js';
 
-/** Registers the six pull-request tools. */
+/** Registers the pull-request tools. */
 export function registerPullRequestTools(server: McpServer, ctx: ToolContext): void {
   const { snapshot } = ctx;
 
@@ -128,6 +129,31 @@ export function registerPullRequestTools(server: McpServer, ctx: ToolContext): v
   );
 
   server.registerTool(
+    'git_update_pull_request',
+    {
+      title: 'Update pull request',
+      description: composeDescription(
+        {
+          summary:
+            'Edits a PR title or body. State transitions (open/closed) are documented on GitHub and Gitee only. AtomGit reads back the edited PR.',
+          platforms: platformSummary(snapshot, 'pulls.update'),
+          writes: true,
+          notes: [WRITE_NOTE],
+        },
+        ctx.readonly,
+      ),
+      inputSchema: {
+        ...repoSchemas,
+        number: pullNumberSchema,
+        title: z.string().min(1).optional(),
+        body: z.string().optional(),
+        state: z.enum(['open', 'closed']).optional(),
+      },
+    },
+    (args) => wrap(() => ctx.client.updatePullRequest(args)),
+  );
+
+  server.registerTool(
     'git_merge_pull_request',
     {
       title: 'Merge pull request',
@@ -223,4 +249,5 @@ export function registerPullRequestTools(server: McpServer, ctx: ToolContext): v
         }),
       ),
   );
+  registerCommentResource(server, ctx, 'PullRequest');
 }

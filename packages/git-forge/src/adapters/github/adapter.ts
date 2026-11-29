@@ -1,3 +1,4 @@
+import { requireCompleted, requirePullEdits } from '../write-confirmation.js';
 /**
  * GitHub adapter: endpoint assembly plus GitHub-specific semantics.
  *
@@ -13,8 +14,14 @@
  *   read tip, commit and tree; create tree and commit; update the ref
  *   chain, which yields exactly one commit.
  */
+import { deleteResource } from '../delete-resource.js';
+import { commentResource } from '../comment-resource.js';
+import { issueLabelPayload } from '../issue-labels.js';
+import { issueForUpdate } from '../issue-identity.js';
+import { positiveDecimal } from '../../core/issue-number.js';
+import { confirmIssueUpdate } from '../issue-update.js';
 import { selectIssueRows } from '../issues.js';
-import { labelKeyOf, selectLabelRows } from '../labels.js';
+import { catalogRows, namedLabelPath, requireLabel } from '../labels.js';
 import { eventKeyOf, sortEventsOldestFirst } from '../events.js';
 import { collectPullRequests, pullFromResponse } from '../pulls.js';
 import type { HttpResponse } from '../../core/http.js';
@@ -70,8 +77,12 @@ import type {
   CreateCommentParams,
   CreateIssueParams,
   CreateLabelParams,
+  GetLabelParams,
+  UpdateLabelParams,
+  DeleteLabelParams,
   CreateOrUpdateFileParams,
   CreatePullRequestParams,
+  UpdatePullRequestParams,
   CreateRepositoryParams,
   DeleteFileParams,
   FileContent,
@@ -99,7 +110,7 @@ import type {
   Release,
   Repository,
   Stargazer,
-  UpdateIssueParams,
+  UpdateIssueInput,
 } from '../../core/types.js';
 
 /** Headers GitHub asks every v3 REST client to send. */
@@ -238,22 +249,52 @@ class GitHubAdapter
     return mapIssue(params.owner, params.repo, response.json);
   }
 
-  async updateIssue(ctx: AdapterCtx, params: WithProvider<UpdateIssueParams>): Promise<Issue> {
-    const response = await ctx.http.request<unknown>({
-      method: 'PATCH',
+  async updateIssue(ctx: AdapterCtx, params: UpdateIssueInput): Promise<Issue> {
+    const address = {
       path: `${REPO_PATH}/issues/{number}`,
       pathParams: { owner: params.owner, repo: params.repo, number: String(params.number) },
       headers: GITHUB_HEADERS,
+    };
+    const before = issueForUpdate(
+      ctx,
+      await ctx.http.request({ ...address, method: 'GET' }),
+      params,
+      { githubPreflight: true },
+    );
+    const labels = await issueLabelPayload(ctx.http, params, GITHUB_HEADERS);
+    const response = await ctx.http.request<unknown>({
+      ...address,
+      method: 'PATCH',
+      singleAttempt: true,
       body: {
         title: params.title,
         body: params.body,
         state: params.state,
-        labels: params.labels,
+        state_reason: params.state_reason,
+        labels,
         milestone: params.milestone,
       },
     });
-    return mapIssue(params.owner, params.repo, response.json);
+    return mapIssue(
+      params.owner,
+      params.repo,
+      confirmIssueUpdate(ctx, response, params, {
+        verifiedId: positiveDecimal(before.id),
+        labelIds: Array.isArray(labels) ? labels : undefined,
+      }),
+    );
   }
+
+  private readonly issueComment = commentResource('issues', mapComment, {
+    headers: GITHUB_HEADERS,
+  });
+  private readonly pullComment = commentResource('pulls', mapComment, { headers: GITHUB_HEADERS });
+  readonly getIssueComment = this.issueComment.get;
+  readonly updateIssueComment = this.issueComment.update;
+  readonly deleteIssueComment = this.issueComment.delete;
+  readonly getPullRequestComment = this.pullComment.get;
+  readonly updatePullRequestComment = this.pullComment.update;
+  readonly deletePullRequestComment = this.pullComment.delete;
 
   async listIssueComments(
     ctx: AdapterCtx,
@@ -342,6 +383,7 @@ class GitHubAdapter
   async getPullRequest(
     ctx: AdapterCtx,
     params: WithProvider<GetPullRequestParams>,
+    edits?: UpdatePullRequestParams,
   ): Promise<PullRequest> {
     const response = await ctx.http.request<unknown>({
       method: 'GET',
@@ -349,6 +391,7 @@ class GitHubAdapter
       pathParams: { owner: params.owner, repo: params.repo, number: String(params.number) },
       headers: GITHUB_HEADERS,
     });
+    if (edits) requirePullEdits(ctx.http, response, edits);
     return pullFromResponse(mapPullRequest, ctx, params, response, {
       expectedNumber: params.number,
     });
@@ -371,6 +414,25 @@ class GitHubAdapter
       },
     });
     return pullFromResponse(mapPullRequest, ctx, params, response);
+  }
+
+  async updatePullRequest(
+    ctx: AdapterCtx,
+    params: WithProvider<UpdatePullRequestParams>,
+  ): Promise<PullRequest> {
+    const response = await ctx.http.request({
+      method: 'PATCH',
+      path: `${REPO_PATH}/pulls/{number}`,
+      pathParams: { owner: params.owner, repo: params.repo, number: String(params.number) },
+      headers: GITHUB_HEADERS,
+      body: { title: params.title, body: params.body, state: params.state },
+    });
+    requireCompleted(ctx.http, response);
+    if (response.status === 204) return this.getPullRequest(ctx, params, params);
+    requirePullEdits(ctx.http, response, params);
+    return pullFromResponse(mapPullRequest, ctx, params, response, {
+      expectedNumber: params.number,
+    });
   }
 
   async mergePullRequest(
@@ -709,18 +771,50 @@ class GitHubAdapter
   /* Label                                                                  */
   /* ---------------------------------------------------------------------- */
 
-  async listLabels(ctx: AdapterCtx, params: WithProvider<ListLabelsParams>): Promise<Label[]> {
-    const entries = await collectPages<unknown>(
-      ctx.http,
-      { method: 'GET', path: `${REPO_PATH}/labels`, ...base(params.owner, params.repo) },
-      {
-        maxPages: params.maxPages,
-        requireComplete: params.requireComplete,
-        selectItems: (raw, { response }) =>
-          selectLabelRows(ctx.http, response, params.requireComplete),
-        keyOf: labelKeyOf(),
-      },
+  async getLabel(
+    ctx: AdapterCtx,
+    params: WithProvider<GetLabelParams>,
+    edits?: UpdateLabelParams,
+  ): Promise<Label> {
+    const response = await ctx.http.request({
+      method: 'GET',
+      ...namedLabelPath(params),
+      headers: GITHUB_HEADERS,
+    });
+    return mapLabel(
+      params.owner,
+      params.repo,
+      requireLabel(ctx.http, response, params.name, edits),
     );
+  }
+
+  async updateLabel(ctx: AdapterCtx, params: WithProvider<UpdateLabelParams>): Promise<Label> {
+    const response = await ctx.http.request({
+      method: 'PATCH',
+      ...namedLabelPath(params),
+      headers: GITHUB_HEADERS,
+      body: {
+        new_name: params.newName,
+        description: params.description,
+        color: params.color === undefined ? undefined : labelColorForGitHub(params.color),
+      },
+    });
+    requireCompleted(ctx.http, response);
+    if (response.status === 204)
+      return this.getLabel(ctx, { ...params, name: params.newName ?? params.name }, params);
+    return mapLabel(
+      params.owner,
+      params.repo,
+      requireLabel(ctx.http, response, params.newName ?? params.name, params),
+    );
+  }
+
+  async deleteLabel(ctx: AdapterCtx, params: WithProvider<DeleteLabelParams>): Promise<void> {
+    await deleteResource(ctx.http, { ...namedLabelPath(params), headers: GITHUB_HEADERS });
+  }
+
+  async listLabels(ctx: AdapterCtx, params: WithProvider<ListLabelsParams>): Promise<Label[]> {
+    const entries = await catalogRows(ctx.http, params, GITHUB_HEADERS);
     return entries.map((entry) => mapLabel(params.owner, params.repo, entry));
   }
 

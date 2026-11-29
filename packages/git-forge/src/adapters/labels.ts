@@ -1,4 +1,9 @@
-import type { HttpClient, HttpResponse } from '../core/http.js';
+import { collectPages } from '../core/paginate.js';
+import type { ListLabelsParams } from '../core/types.js';
+import { normalizeLabelColor } from '../core/validate.js';
+import { objectRow, requireCompleted } from './write-confirmation.js';
+import type { GetLabelParams, UpdateLabelParams } from '../core/types.js';
+import type { HttpClient, HttpRequestSpec, HttpResponse } from '../core/http.js';
 
 /**
  * Validates a label page before mapping or deduplication can hide a bad row.
@@ -30,6 +35,8 @@ export function selectLabelRows(
   if (requireComplete !== true) {
     return Array.isArray(raw) ? raw : [];
   }
+  if (response.status !== 200)
+    throw http.invalidResponse(response, 'Expected a completed repository label page (200)');
   if (!Array.isArray(raw)) {
     throw http.invalidResponse(response, 'The provider label list response must be an array.');
   }
@@ -39,6 +46,83 @@ export function selectLabelRows(
     }
   }
   return raw;
+}
+
+/** Reuse the same paging and strict page validation for catalog display and Issue assignment. */
+export function catalogRows(
+  http: HttpClient,
+  params: ListLabelsParams,
+  headers?: HttpRequestSpec['headers'],
+  inspect?: (row: unknown, response: HttpResponse) => void,
+): Promise<unknown[]> {
+  return collectPages(
+    http,
+    {
+      method: 'GET',
+      path: '/repos/{owner}/{repo}/labels',
+      pathParams: { owner: params.owner, repo: params.repo },
+      headers,
+    },
+    {
+      maxPages: params.maxPages,
+      requireComplete: params.requireComplete,
+      selectItems: (_raw, { response }) => {
+        const rows = selectLabelRows(http, response, params.requireComplete);
+        if (inspect) for (const row of rows) inspect(row, response);
+        return rows;
+      },
+      keyOf: labelKeyOf(),
+    },
+  );
+}
+
+/** Address a task label in the repository catalog, never an issue attachment or project label. */
+export function namedLabelPath({
+  owner,
+  repo,
+  name,
+}: GetLabelParams): Pick<HttpRequestSpec, 'path' | 'pathParams'> {
+  return {
+    path: '/repos/{owner}/{repo}/labels/{labelName}',
+    pathParams: { owner, repo, labelName: name },
+  };
+}
+
+/** Single-label responses must identify a resource, not just acknowledge a write. */
+export function requireLabel(
+  http: HttpClient,
+  response: HttpResponse,
+  expectedName: string,
+  edits?: UpdateLabelParams,
+): unknown {
+  requireCompleted(http, response);
+  const actualName = labelNameOf(response.json);
+  if (
+    http.provider === 'atomgit' || edits?.newName !== undefined
+      ? actualName !== expectedName
+      : actualName?.toLowerCase() !== expectedName.toLowerCase()
+  )
+    throw http.invalidResponse(response, 'Expected the requested repository label');
+  if (edits) {
+    const row = objectRow(response.json);
+    if (
+      edits.color !== undefined &&
+      (typeof row?.color !== 'string' ||
+        !/^#?(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(row.color) ||
+        normalizeLabelColor(row.color) !== normalizeLabelColor(edits.color))
+    )
+      throw http.invalidResponse(response, 'Label response does not confirm the submitted colour');
+    if (
+      edits.description !== undefined &&
+      row?.description !== edits.description &&
+      !(edits.description === '' && row?.description === null)
+    )
+      throw http.invalidResponse(
+        response,
+        'Label response does not confirm the submitted description',
+      );
+  }
+  return response.json;
 }
 
 /**

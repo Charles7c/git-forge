@@ -41,7 +41,7 @@ export interface ToolRegistryEntry {
 }
 
 /**
- * The 29 tools, in registration order.
+ * The 39 tools, in registration order.
  *
  * Exported so a test can assert the published list without duplicating it. The
  * tool count trails the capability count in two places: `git_create_or_update_file`
@@ -56,13 +56,20 @@ export const TOOL_NAMES: readonly string[] = [
   'git_update_issue',
   'git_list_issue_comments',
   'git_create_issue_comment',
+  'git_get_issue_comment',
+  'git_update_issue_comment',
+  'git_delete_issue_comment',
   'git_list_issue_events',
   'git_list_pull_requests',
   'git_get_pull_request',
   'git_create_pull_request',
+  'git_update_pull_request',
   'git_merge_pull_request',
   'git_list_pull_request_comments',
   'git_create_pull_request_comment',
+  'git_get_pull_request_comment',
+  'git_update_pull_request_comment',
+  'git_delete_pull_request_comment',
   'git_list_repositories',
   'git_get_repository',
   'git_create_repository',
@@ -79,6 +86,9 @@ export const TOOL_NAMES: readonly string[] = [
   'git_list_labels',
   'git_create_label',
   'git_ensure_label',
+  'git_get_label',
+  'git_update_label',
+  'git_delete_label',
 ];
 
 /** Registers every tool group against one server. */

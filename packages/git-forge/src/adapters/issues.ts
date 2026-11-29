@@ -1,3 +1,4 @@
+import type { Provider } from '../core/types.js';
 import type { HttpClient, HttpResponse } from '../core/http.js';
 
 /** Validates every Issue before deduplication or mapping can hide a malformed row. */
@@ -12,7 +13,6 @@ export function selectIssueRows(
   }
 
   const rows: unknown[] = raw;
-  const states = http.provider === 'gitee' ? GITEE_ISSUE_STATES : DEFAULT_ISSUE_STATES;
   for (const row of rows) {
     // Count GitHub PR rows for pagination, but do not interpret them as Issues.
     if (isPullRequest?.(row)) continue;
@@ -24,7 +24,7 @@ export function selectIssueRows(
     ) {
       throw http.invalidResponse(response, 'A provider Issue list entry has no valid number.');
     }
-    if (typeof record?.state !== 'string' || !states.includes(record.state)) {
+    if (!isKnownIssueState(http.provider, record?.state)) {
       throw http.invalidResponse(response, 'A provider Issue list entry has an unknown state.');
     }
   }
@@ -33,3 +33,16 @@ export function selectIssueRows(
 
 const DEFAULT_ISSUE_STATES: readonly string[] = ['open', 'closed'];
 const GITEE_ISSUE_STATES: readonly string[] = [...DEFAULT_ISSUE_STATES, 'progressing', 'rejected'];
+
+const ATOMGIT_ISSUE_STATES: readonly string[] = [...DEFAULT_ISSUE_STATES, 'opened'];
+
+/** The wire state vocabulary for one provider, before normalized state folding. */
+export function isKnownIssueState(provider: Provider, state: unknown): boolean {
+  const states =
+    provider === 'gitee'
+      ? GITEE_ISSUE_STATES
+      : provider === 'atomgit'
+        ? ATOMGIT_ISSUE_STATES
+        : DEFAULT_ISSUE_STATES;
+  return typeof state === 'string' && states.includes(state);
+}

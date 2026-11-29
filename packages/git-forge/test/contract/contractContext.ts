@@ -27,6 +27,7 @@ export interface ContractFixtures {
   commits: unknown;
   commit: unknown;
   comments: unknown;
+  pullComments: unknown;
 }
 
 /** Reads one fixture file for a provider. */
@@ -58,6 +59,7 @@ export function loadFixtures(provider: Provider): ContractFixtures {
     commits: read(provider, 'commits'),
     commit: read(provider, 'commit'),
     comments: read(provider, 'comments'),
+    pullComments: read(provider, provider === 'github' ? 'comments' : 'pull-comments'),
   };
 }
 
@@ -151,8 +153,8 @@ export function contractRoutes(data: ContractFixtures): MockRoute[] {
     /* Comments hang off both domains and must precede their parents. */
     { match: on('POST', /\/issues\/[^/]+\/comments$/), responses: [{ body: data.comments }] },
     { match: at(/\/issues\/[^/]+\/comments$/), responses: [{ body: data.comments }] },
-    { match: on('POST', /\/pulls\/[^/]+\/comments$/), responses: [{ body: data.comments }] },
-    { match: at(/\/pulls\/[^/]+\/comments$/), responses: [{ body: data.comments }] },
+    { match: on('POST', /\/pulls\/[^/]+\/comments$/), responses: [{ body: data.pullComments }] },
+    { match: at(/\/pulls\/[^/]+\/comments$/), responses: [{ body: data.pullComments }] },
 
     /* Issues: write, then detail, then list. */
     { match: on('POST', /\/issues$/), responses: [{ body: data.issue }] },

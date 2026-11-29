@@ -1,5 +1,5 @@
 /**
- * Label tools: list, create and ensure-exists.
+ * Label tools for the repository task-label catalog.
  *
  * `git_ensure_label` is the tool the version-board workflow actually needs: a
  * version label has to exist before it can be written onto an issue, and doing
@@ -32,6 +32,10 @@ export function registerLabelTools(server: McpServer, ctx: ToolContext): void {
       inputSchema: {
         ...repoSchemas,
         maxPages: maxPagesSchema,
+        requireComplete: z
+          .boolean()
+          .optional()
+          .describe('Reject budget-truncated or malformed catalogs.'),
       },
     },
     (args) =>
@@ -41,6 +45,7 @@ export function registerLabelTools(server: McpServer, ctx: ToolContext): void {
           owner: args.owner,
           repo: args.repo,
           maxPages: args.maxPages,
+          requireComplete: args.requireComplete,
         }),
       ),
   );
@@ -130,5 +135,63 @@ export function registerLabelTools(server: McpServer, ctx: ToolContext): void {
           description: args.description,
         }),
       ),
+  );
+
+  server.registerTool(
+    'git_get_label',
+    {
+      title: 'Get label',
+      description: composeDescription(
+        {
+          summary: 'Reads a task label by name; AtomGit searches the complete label catalog.',
+          platforms: platformSummary(snapshot, 'labels.get'),
+        },
+        ctx.readonly,
+      ),
+      inputSchema: { ...repoSchemas, name: z.string().min(1) },
+    },
+    (args) => wrap(() => ctx.client.getLabel(args)),
+  );
+
+  server.registerTool(
+    'git_update_label',
+    {
+      title: 'Update label',
+      description: composeDescription(
+        {
+          summary: 'Updates supplied task label fields; description is GitHub-only.',
+          platforms: platformSummary(snapshot, 'labels.update'),
+          notes: [WRITE_NOTE],
+          writes: true,
+        },
+        ctx.readonly,
+      ),
+      inputSchema: {
+        ...repoSchemas,
+        name: z.string().min(1),
+        newName: z.string().min(1).optional(),
+        color: z.string().optional(),
+        description: z.string().optional(),
+      },
+    },
+    (args) => wrap(() => ctx.client.updateLabel(args)),
+  );
+
+  server.registerTool(
+    'git_delete_label',
+    {
+      title: 'Delete label',
+      description: composeDescription(
+        {
+          summary: 'Deletes the named repository task label.',
+          platforms: platformSummary(snapshot, 'labels.delete'),
+          notes: [WRITE_NOTE],
+          writes: true,
+        },
+        ctx.readonly,
+      ),
+      inputSchema: { ...repoSchemas, name: z.string().min(1) },
+    },
+    (args) => wrap(() => ctx.client.deleteLabel(args).then(() => ({ deleted: true }))),
   );
 }

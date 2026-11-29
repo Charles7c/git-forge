@@ -14,7 +14,7 @@ import { REPO, buildClient, buildTokenlessClient } from '../helpers/clientHarnes
  * platform cannot regress alone:
  *
  * 1. A missing token refuses the call with zero HTTP.
- * 2. `readonly` refuses all 13 write capabilities with zero HTTP while every
+ * 2. `readonly` refuses all 20 write capabilities with zero HTTP while every
  *    read capability the provider actually serves still works.
  * 3. Gate order is fixed: validation, then read-only, then token, then method
  *    capability, then parameter capability.
@@ -129,7 +129,7 @@ const LABEL = { id: 1, name: 'bug', color: 'd73a4a', description: 'Something is 
 
 /**
  * One callable per method-level capability, all with a payload that passes
- * validation, so a test can drive the gate machinery for each of the 29.
+ * validation, so a test can drive the gate machinery for each of the 39.
  */
 const CALLS: Readonly<
   Record<
@@ -137,6 +137,48 @@ const CALLS: Readonly<
     { method: string; invoke: (client: GitClient, provider: Provider) => Promise<unknown> }
   >
 > = {
+  'labels.get': {
+    method: 'getLabel',
+    invoke: (c, provider) => c.getLabel({ provider, ...REPO, name: 'bug' }),
+  },
+  'labels.update': {
+    method: 'updateLabel',
+    invoke: (c, provider) => c.updateLabel({ provider, ...REPO, name: 'bug', color: 'abc' }),
+  },
+  'labels.delete': {
+    method: 'deleteLabel',
+    invoke: (c, provider) => c.deleteLabel({ provider, ...REPO, name: 'bug' }),
+  },
+  'pulls.update': {
+    method: 'updatePullRequest',
+    invoke: (c, provider) => c.updatePullRequest({ provider, ...REPO, number: 1, title: 'edited' }),
+  },
+  'issues.getComment': {
+    method: 'getIssueComment',
+    invoke: (c, provider) => c.getIssueComment({ provider, ...REPO, commentId: 1 }),
+  },
+  'issues.updateComment': {
+    method: 'updateIssueComment',
+    invoke: (c, provider) =>
+      c.updateIssueComment({ provider, ...REPO, commentId: 1, body: 'edit' }),
+  },
+  'issues.deleteComment': {
+    method: 'deleteIssueComment',
+    invoke: (c, provider) => c.deleteIssueComment({ provider, ...REPO, commentId: 1 }),
+  },
+  'pulls.getComment': {
+    method: 'getPullRequestComment',
+    invoke: (c, provider) => c.getPullRequestComment({ provider, ...REPO, commentId: 2 }),
+  },
+  'pulls.updateComment': {
+    method: 'updatePullRequestComment',
+    invoke: (c, provider) =>
+      c.updatePullRequestComment({ provider, ...REPO, commentId: 1, body: 'edit' }),
+  },
+  'pulls.deleteComment': {
+    method: 'deletePullRequestComment',
+    invoke: (c, provider) => c.deletePullRequestComment({ provider, ...REPO, commentId: 1 }),
+  },
   'issues.list': {
     method: 'listIssues',
     invoke: (c, provider) => c.listIssues({ provider, ...REPO }),
@@ -280,7 +322,63 @@ const CALLS: Readonly<
  * Git-specific routes come first because the generic `/commits` route would
  * otherwise shadow `GET /git/commits/{sha}`.
  */
+const githubRepo = `https://api.github.com/repos/${REPO.owner}/${REPO.repo}`;
+const githubWeb = `https://github.com/${REPO.owner}/${REPO.repo}`;
 const HAPPY_ROUTES = [
+  {
+    match: `${githubRepo}/issues/comments/1`,
+    responses: [
+      jsonResponse({
+        ...COMMENT,
+        issue_url: `${githubRepo}/issues/91`,
+        html_url: `${githubWeb}/issues/91#issuecomment-1`,
+      }),
+    ],
+  },
+  {
+    match: `${githubRepo}/issues/comments/2`,
+    responses: [
+      jsonResponse({
+        ...COMMENT,
+        id: 2,
+        issue_url: `${githubRepo}/issues/92`,
+        html_url: `${githubWeb}/pull/92#issuecomment-2`,
+      }),
+    ],
+  },
+  { match: '/comments/1', responses: [jsonResponse({ ...COMMENT, html_url: undefined })] },
+  {
+    match: '/comments/2',
+    responses: [
+      jsonResponse({ ...COMMENT, id: 2, comment_type: 'pr_comment', html_url: undefined }),
+    ],
+  },
+  {
+    match: '/issues/91',
+    responses: [
+      jsonResponse({
+        ...ISSUE,
+        id: 191,
+        number: 91,
+        url: `${githubRepo}/issues/91`,
+        html_url: `${githubWeb}/issues/91`,
+      }),
+    ],
+  },
+  {
+    match: '/issues/92',
+    responses: [
+      jsonResponse({
+        ...ISSUE,
+        id: 192,
+        number: 92,
+        url: `${githubRepo}/issues/92`,
+        html_url: `${githubWeb}/pull/92`,
+        pull_request: { url: `${githubRepo}/pulls/92` },
+      }),
+    ],
+  },
+  { match: '/labels/bug', responses: [jsonResponse(LABEL)] },
   {
     match: '/git/trees/' + 'b'.repeat(40),
     responses: [jsonResponse({ truncated: false, tree: [] })],
@@ -308,7 +406,10 @@ const HAPPY_ROUTES = [
   { match: /\/issues\/\d+\/comments/, responses: [jsonResponse([COMMENT])] },
   { match: /\/issues\/\d+\/timeline/, responses: [jsonResponse([LABEL_EVENT])] },
   { match: /\/operate_logs/, responses: [jsonResponse([LABEL_EVENT])] },
-  { match: /\/pulls\/\d+\/comments/, responses: [jsonResponse([COMMENT])] },
+  {
+    match: /\/pulls\/\d+\/comments/,
+    responses: [jsonResponse([{ ...COMMENT, html_url: undefined, comment_type: 'pr_comment' }])],
+  },
   { match: /\/issues\/\d+$/, responses: [jsonResponse(ISSUE)] },
   { match: /\/pulls\/\d+\/merge/, responses: [jsonResponse({ merged: true })] },
   { match: /\/pulls\/\d+$/, responses: [jsonResponse(PULL)] },
@@ -330,7 +431,7 @@ const HAPPY_ROUTES = [
 ];
 
 describe('facade wiring', () => {
-  it('exposes the 29 capabilities of every provider', () => {
+  it('exposes the 39 capabilities of every provider', () => {
     const { client } = buildClient();
     for (const provider of PROVIDERS) {
       expect(Object.keys(client.capabilities(provider)).sort()).toEqual([...CAPABILITY_IDS].sort());
@@ -460,9 +561,9 @@ describe.each(PROVIDERS)('token gate (%s)', (provider) => {
 });
 
 describe.each(PROVIDERS)('read-only gate (%s)', (provider) => {
-  it('blocks exactly the 13 write capabilities with zero HTTP', async () => {
+  it('blocks exactly the 20 write capabilities with zero HTTP', async () => {
     const { client, mock } = buildClient({ readonly: true }, HAPPY_ROUTES);
-    expect(WRITE_CAPABILITIES.size).toBe(13);
+    expect(WRITE_CAPABILITIES.size).toBe(20);
 
     for (const capability of WRITE_CAPABILITIES) {
       const call = CALLS[capability];

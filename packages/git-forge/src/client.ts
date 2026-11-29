@@ -5,7 +5,7 @@
  * order:
  *
  * 1. Parameter validation — `INVALID_ARGUMENT` for a malformed call.
- * 2. Read-only gate — `READONLY_BLOCKED` for any of the 12 write capabilities.
+ * 2. Read-only gate — `READONLY_BLOCKED` for any write capability.
  * 3. Token gate — `AUTH_MISSING` when the provider has no token configured.
  * 4. Method capability gate — `UNSUPPORTED_ON_PROVIDER` when the provider does
  *    not implement the method at all (AtomGit `files.pushFiles`).
@@ -25,6 +25,7 @@
  * every gate failure is a hard zero-HTTP guarantee, which is what the tests
  * assert.
  */
+import { positiveDecimal } from './core/issue-number.js';
 import { getAdapter } from './adapters/index.js';
 import {
   GitForgeError,
@@ -41,7 +42,7 @@ import { isGitForgeError } from './core/errors.js';
 import type { RetryPolicy } from './core/retry.js';
 import {
   assertFilePath,
-  assertLabelName,
+  assertLabelPathName,
   assertMaxPages,
   assertNativeId,
   assertNonEmpty,
@@ -68,10 +69,19 @@ import type {
   Commit,
   CreateBranchParams,
   CreateCommentParams,
+  GetCommentParams,
+  GetPullRequestCommentParams,
+  UpdatePullRequestCommentParams,
+  UpdateCommentParams,
+  DeleteCommentParams,
   CreateIssueParams,
   CreateLabelParams,
+  GetLabelParams,
+  UpdateLabelParams,
+  DeleteLabelParams,
   CreateOrUpdateFileParams,
   CreatePullRequestParams,
+  UpdatePullRequestParams,
   CreateRepositoryParams,
   DeleteFileParams,
   EnsureLabelParams,
@@ -103,7 +113,7 @@ import type {
   Release,
   Repository,
   Stargazer,
-  UpdateIssueParams,
+  UpdateIssueInput,
 } from './core/types.js';
 import type { AdapterCtx, ProviderAdapter } from './adapters/types.js';
 
@@ -159,6 +169,47 @@ const DEFAULT_ENDPOINTS: Readonly<Record<Provider, { api: string; web: string }>
   gitee: { api: 'https://gitee.com/api/v5', web: 'https://gitee.com' },
   atomgit: { api: 'https://api.atomgit.com/api/v5', web: 'https://atomgit.com' },
 };
+
+/** Resolve Issue identity evidence once from configuration; never learn an origin from a response. */
+function issueLinkBases(
+  provider: Provider,
+  apiBase: string,
+  explicitWeb?: string,
+): NonNullable<AdapterCtx['issueLinks']> {
+  const defaults = DEFAULT_ENDPOINTS[provider];
+  const api = new URL(apiBase);
+  const path = trimSlash(api.pathname);
+  const publicApi = api.href === new URL(defaults.api).href;
+  const suffix = provider === 'github' ? '/api/v3' : '/api/v5';
+  const mounted = !publicApi && path.endsWith(suffix);
+  const primary =
+    explicitWeb !== undefined
+      ? trimSlash(explicitWeb)
+      : mounted
+        ? api.origin + path.slice(0, -suffix.length)
+        : defaults.web;
+  if (provider !== 'atomgit') return { web: [primary] };
+
+  // Public web aliases never become API self-link origins. Keep the historical
+  // v5 self-link origin separate from the allowlist used for HTML evidence.
+  const apiAlias = new URL(primary).origin;
+  if (explicitWeb !== undefined || mounted) return { web: [primary], apiAlias };
+  if (!publicApi) return { web: [api.origin], apiAlias: api.origin };
+  return { web: [primary, 'https://gitcode.com', api.origin], apiAlias };
+}
+
+/** Keep the validated intent across asynchronous proofs, requests and readbacks.
+ * File batches already materialize their entry plans synchronously in the adapter.
+ */
+function snapshotParams<T extends { provider: Provider; labels?: string[] }>(
+  input: T,
+  method: string,
+): T {
+  assertParamsObject(input, method);
+  const params = { ...input };
+  if (Array.isArray(params.labels)) params.labels = params.labels.slice();
+  return params;
+}
 
 /** Environment variable that supplies each provider's token. */
 const TOKEN_ENV_VARS: Readonly<Record<Provider, string>> = {
@@ -253,14 +304,44 @@ function validateCreateIssue(params: CreateIssueParams): void {
   assertStringArray('labels', params.labels);
 }
 
-function validateUpdateIssue(params: UpdateIssueParams): void {
+function validateUpdateIssue(params: UpdateIssueInput): void {
   assertRepoRef(params);
   assertNativeId('number', params.number);
+  if (params.provider === 'github' && positiveDecimal(params.number) === undefined)
+    throw invalidArgumentError(
+      'Invalid GitHub Issue number: expected a positive safe decimal integer',
+    );
   assertOptionalNonEmpty('title', params.title);
   assertOptionalString('body', params.body);
-  assertOptionalOneOf('state', params.state, ['open', 'closed']);
+  assertOptionalOneOf('state', params.state, ['open', 'closed', 'progressing']);
+  assertOptionalOneOf('state_reason', params.state_reason, ['completed', 'not_planned']);
+  if (params.state_reason !== undefined && params.state !== 'closed')
+    throw invalidArgumentError('Specify state: closed together with state_reason');
+  for (const k of Object.keys(params))
+    if (
+      ![
+        'provider',
+        'owner',
+        'repo',
+        'number',
+        'title',
+        'body',
+        'labels',
+        'state',
+        'state_reason',
+        'milestone',
+      ].includes(k)
+    )
+      throw invalidArgumentError('Unknown or read-only Issue update field');
+  if (
+    typeof params.number === 'number' &&
+    (!Number.isSafeInteger(params.number) || params.number <= 0)
+  )
+    throw invalidArgumentError('Expected a positive safe numeric issue number');
   assertOptionalPositiveInt('milestone', params.milestone);
   assertStringArray('labels', params.labels);
+  if (params.labels && new Set(params.labels).size !== params.labels.length)
+    throw invalidArgumentError('Duplicate Issue label targets');
 }
 
 function validateListComments(params: ListCommentsParams): void {
@@ -292,6 +373,26 @@ function validateCreatePullRequest(params: CreatePullRequestParams): void {
   assertNonEmpty('base', params.base);
   assertOptionalString('body', params.body);
   assertOptionalBoolean('draft', params.draft);
+}
+
+function validateCommentId(params: GetCommentParams): void {
+  assertRepoRef(params);
+  if (!Number.isSafeInteger(params.commentId) || params.commentId <= 0)
+    throw invalidArgumentError('Invalid `commentId`: expected a positive safe integer');
+}
+
+function validateUpdateComment(params: UpdateCommentParams): void {
+  validateCommentId(params);
+  assertNonEmpty('body', params.body);
+}
+
+function validatePullComment(params: GetPullRequestCommentParams): void {
+  validateCommentId(params);
+  if (
+    params.pullNumber !== undefined &&
+    (!Number.isSafeInteger(params.pullNumber) || params.pullNumber <= 0)
+  )
+    throw invalidArgumentError('Invalid `pullNumber`: expected a positive safe integer');
 }
 
 function validateCreateComment(params: CreateCommentParams): void {
@@ -396,9 +497,28 @@ function validateListStargazers(params: ListStargazersParams): void {
   assertMaxPages(params.maxPages);
 }
 
+function validateNamedLabel(params: GetLabelParams): void {
+  assertRepoRef(params);
+  assertLabelPathName('name', params.name);
+}
+
+function validateUpdateLabel(params: UpdateLabelParams): void {
+  validateNamedLabel(params);
+  if (
+    params.newName === undefined &&
+    params.color === undefined &&
+    params.description === undefined
+  ) {
+    throw invalidArgumentError('Supply at least one of `newName`, `color` or `description`');
+  }
+  if (params.newName !== undefined) assertLabelPathName('newName', params.newName);
+  if (params.color !== undefined) normalizeLabelColor(params.color);
+  assertOptionalString('description', params.description);
+}
+
 function validateCreateLabel(params: CreateLabelParams): void {
   assertRepoRef(params);
-  assertLabelName('name', params.name);
+  assertLabelPathName('name', params.name);
   // Normalizing here turns a bad colour into a local error instead of a 422
   // whose message differs per platform.
   normalizeLabelColor(params.color);
@@ -407,7 +527,7 @@ function validateCreateLabel(params: CreateLabelParams): void {
 
 function validateEnsureLabel(params: EnsureLabelParams): void {
   assertRepoRef(params);
-  assertLabelName('name', params.name);
+  assertLabelPathName('name', params.name);
   // `color` is only needed when the label turns out to be missing, so a pure
   // existence check does not have to invent one. A colour that *is* supplied is
   // still validated here, before any request.
@@ -484,9 +604,51 @@ export class GitClient {
   }
 
   /** Updates an issue, leaving omitted fields untouched. */
-  updateIssue(params: ProviderParams<UpdateIssueParams>): Promise<Issue> {
-    return this.dispatch('updateIssue', 'issues.update', params, validateUpdateIssue, (p, ctx) =>
-      ctx.adapter.updateIssue(ctx.ctx, p),
+  updateIssue(params: UpdateIssueInput): Promise<Issue> {
+    return this.dispatch(
+      'updateIssue',
+      'issues.update',
+      params,
+      validateUpdateIssue,
+      (p, ctx) => ctx.adapter.updateIssue(ctx.ctx, p),
+      (p, ctx) => {
+        if (p.state === 'progressing') this.assertParamCapability(ctx, 'issues.update.progressing');
+        if (p.state_reason !== undefined)
+          this.assertParamCapability(ctx, 'issues.update.stateReason');
+      },
+    );
+  }
+
+  /** Get an ordinary issue comment by its ID. */
+  getIssueComment(params: ProviderParams<GetCommentParams>): Promise<Comment> {
+    return this.dispatch(
+      'getIssueComment',
+      'issues.getComment',
+      params,
+      validateCommentId,
+      (p, ctx) => ctx.adapter.getIssueComment(ctx.ctx, p),
+    );
+  }
+
+  /** Update an ordinary issue comment by its ID. */
+  updateIssueComment(params: ProviderParams<UpdateCommentParams>): Promise<Comment> {
+    return this.dispatch(
+      'updateIssueComment',
+      'issues.updateComment',
+      params,
+      validateUpdateComment,
+      (p, ctx) => ctx.adapter.updateIssueComment(ctx.ctx, p),
+    );
+  }
+
+  /** Delete an ordinary issue comment by its ID. */
+  deleteIssueComment(params: ProviderParams<DeleteCommentParams>): Promise<void> {
+    return this.dispatch(
+      'deleteIssueComment',
+      'issues.deleteComment',
+      params,
+      validateCommentId,
+      (p, ctx) => ctx.adapter.deleteIssueComment(ctx.ctx, p),
     );
   }
 
@@ -574,6 +736,27 @@ export class GitClient {
     );
   }
 
+  /** Updates a pull request; omitted fields are not sent. */
+  updatePullRequest(params: ProviderParams<UpdatePullRequestParams>): Promise<PullRequest> {
+    return this.dispatch(
+      'updatePullRequest',
+      'pulls.update',
+      params,
+      (p) => {
+        validateGetPullRequest(p);
+        assertOptionalNonEmpty('title', p.title);
+        assertOptionalString('body', p.body);
+        assertOptionalOneOf('state', p.state, ['open', 'closed']);
+        if (p.title === undefined && p.body === undefined && p.state === undefined)
+          throw invalidArgumentError('Specify at least one of `title`, `body` or `state`');
+      },
+      (p, ctx) => ctx.adapter.updatePullRequest(ctx.ctx, p),
+      (p, ctx) => {
+        if (p.state !== undefined) this.assertParamCapability(ctx, 'pulls.update.state');
+      },
+    );
+  }
+
   /** Merges a pull request and returns its post-merge state. */
   mergePullRequest(params: ProviderParams<MergePullRequestParams>): Promise<PullRequest> {
     return this.dispatch(
@@ -582,6 +765,44 @@ export class GitClient {
       params,
       validateMergePullRequest,
       (p, ctx) => ctx.adapter.mergePullRequest(ctx.ctx, p),
+    );
+  }
+
+  /** Get an ordinary pull-request comment by its ID. */
+  getPullRequestComment(params: ProviderParams<GetPullRequestCommentParams>): Promise<Comment> {
+    return this.dispatch(
+      'getPullRequestComment',
+      'pulls.getComment',
+      params,
+      validatePullComment,
+      (p, ctx) => ctx.adapter.getPullRequestComment(ctx.ctx, p),
+    );
+  }
+
+  /** Update an ordinary pull-request comment by its ID. */
+  updatePullRequestComment(
+    params: ProviderParams<UpdatePullRequestCommentParams>,
+  ): Promise<Comment> {
+    return this.dispatch(
+      'updatePullRequestComment',
+      'pulls.updateComment',
+      params,
+      (p) => {
+        validatePullComment(p);
+        assertNonEmpty('body', p.body);
+      },
+      (p, ctx) => ctx.adapter.updatePullRequestComment(ctx.ctx, p),
+    );
+  }
+
+  /** Delete an ordinary pull-request comment by its ID. */
+  deletePullRequestComment(params: ProviderParams<GetPullRequestCommentParams>): Promise<void> {
+    return this.dispatch(
+      'deletePullRequestComment',
+      'pulls.deleteComment',
+      params,
+      validatePullComment,
+      (p, ctx) => ctx.adapter.deletePullRequestComment(ctx.ctx, p),
     );
   }
 
@@ -710,6 +931,35 @@ export class GitClient {
     );
   }
 
+  /** Reads a repository task label by name. AtomGit requires a complete catalog. */
+  getLabel(params: ProviderParams<GetLabelParams>): Promise<Label> {
+    return this.dispatch('getLabel', 'labels.get', params, validateNamedLabel, (p, ctx) =>
+      ctx.adapter.getLabel(ctx.ctx, p),
+    );
+  }
+
+  /** Updates a task label, preserving omitted fields. */
+  updateLabel(params: ProviderParams<UpdateLabelParams>): Promise<Label> {
+    return this.dispatch(
+      'updateLabel',
+      'labels.update',
+      params,
+      validateUpdateLabel,
+      (p, ctx) => ctx.adapter.updateLabel(ctx.ctx, p),
+      (p, ctx) => {
+        if (p.description !== undefined)
+          this.assertParamCapability(ctx, 'labels.update.description');
+      },
+    );
+  }
+
+  /** Deletes a repository task label; no resource is returned. */
+  deleteLabel(params: ProviderParams<DeleteLabelParams>): Promise<void> {
+    return this.dispatch('deleteLabel', 'labels.delete', params, validateNamedLabel, (p, ctx) =>
+      ctx.adapter.deleteLabel(ctx.ctx, p),
+    );
+  }
+
   /** Creates a repository label. */
   createLabel(params: ProviderParams<CreateLabelParams>): Promise<Label> {
     return this.dispatch('createLabel', 'labels.create', params, validateCreateLabel, (p, ctx) =>
@@ -733,8 +983,8 @@ export class GitClient {
    * It is still not a conditional create: two concurrent callers can race, and
    * the loser re-reads once before the upstream error is reported.
    */
-  async ensureLabel(params: ProviderParams<EnsureLabelParams>): Promise<Label> {
-    assertParamsObject(params, 'ensureLabel');
+  async ensureLabel(input: ProviderParams<EnsureLabelParams>): Promise<Label> {
+    const params = snapshotParams(input, 'ensureLabel');
     assertProvider(params.provider);
     try {
       validateEnsureLabel(params);
@@ -942,6 +1192,7 @@ export class GitClient {
         caps: adapter.capabilities,
         paramCaps: adapter.paramCapabilities,
         webBaseUrl,
+        issueLinks: issueLinkBases(provider, baseUrl, credentials.webBaseUrl),
       },
     };
   }
@@ -962,7 +1213,7 @@ export class GitClient {
    *
    * @param method      Method name, used in validation and read-only messages.
    * @param capabilityFor  Method-level capability, or a selector evaluated after validation.
-   * @param params      Caller payload; `provider` is read from it.
+   * @param input       Caller payload, captured before validation and dispatch.
    * @param validate    Parameter validator, run before any other gate.
    * @param run         Adapter call, reached only when every gate passes.
    * @param paramGate   Optional parameter-level capability check.
@@ -970,14 +1221,14 @@ export class GitClient {
   private async dispatch<TParams extends { provider: Provider }, TResult>(
     method: string,
     capabilityFor: CapabilityId | ((params: TParams) => CapabilityId),
-    params: TParams,
+    input: TParams,
     validate: (params: TParams) => void,
     run: (params: TParams, ctx: ResolvedProvider) => Promise<TResult>,
     paramGate?: (params: TParams, ctx: ResolvedProvider) => void,
   ): Promise<TResult> {
     // Gate 1: the payload itself. Runs first so a malformed call is never
     // misreported as an auth or capability failure.
-    assertParamsObject(params, method);
+    const params = snapshotParams(input, method);
     assertProvider(params.provider);
     try {
       validate(params);

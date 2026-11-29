@@ -1,3 +1,4 @@
+import { requireCompleted, requirePullEdits } from '../write-confirmation.js';
 /**
  * AtomGit adapter: endpoint assembly plus AtomGit-specific semantics.
  *
@@ -11,13 +12,24 @@
  * - response `url` fields point at `atomgit.com/api/v5/...`; every
  *   request is built from the configured base URL instead.
  */
+import { deleteResource } from '../delete-resource.js';
+import { pullConversationRows } from '../comment-identity.js';
+import { commentResource } from '../comment-resource.js';
+import { issueLabelPayload } from '../issue-labels.js';
+import { confirmIssueUpdate } from '../issue-update.js';
+import { positiveDecimal } from '../../core/issue-number.js';
+import { issueForUpdate } from '../issue-identity.js';
 import { selectIssueRows } from '../issues.js';
-import { labelKeyOf, selectLabelRows } from '../labels.js';
+import { catalogRows, namedLabelPath, requireLabel } from '../labels.js';
 import { sortEventsOldestFirst } from '../events.js';
 import { collectPullRequests, pullFromResponse, requirePullNumber } from '../pulls.js';
 import { confirmedSha, contentsBase64 } from '../../core/file-write.js';
-import { invalidArgumentError } from '../../core/errors.js';
-import { collectPages } from '../../core/paginate.js';
+import {
+  GitForgeError,
+  invalidArgumentError,
+  unsupportedCapabilityError,
+} from '../../core/errors.js';
+import { collectPages, MAX_PAGES_LIMIT } from '../../core/paginate.js';
 import type {
   AdapterCtx,
   BranchCommitDomain,
@@ -65,8 +77,12 @@ import type {
   CreateCommentParams,
   CreateIssueParams,
   CreateLabelParams,
+  GetLabelParams,
+  UpdateLabelParams,
+  DeleteLabelParams,
   CreateOrUpdateFileParams,
   CreatePullRequestParams,
+  UpdatePullRequestParams,
   CreateRepositoryParams,
   DeleteFileParams,
   FileContent,
@@ -94,7 +110,7 @@ import type {
   Release,
   Repository,
   Stargazer,
-  UpdateIssueParams,
+  UpdateIssueInput,
 } from '../../core/types.js';
 
 /** Base path segment repeated by nearly every endpoint. */
@@ -204,29 +220,71 @@ class AtomGitAdapter
    * omits `title` costs one extra read to fill it in. That is the documented
    * trade-off: sending the update without a title is a 422.
    */
-  async updateIssue(ctx: AdapterCtx, params: WithProvider<UpdateIssueParams>): Promise<Issue> {
-    const title =
-      params.title ?? (await this.getIssue(ctx, { ...params, number: params.number })).title;
-
+  async updateIssue(ctx: AdapterCtx, params: UpdateIssueInput): Promise<Issue> {
+    const labels = await issueLabelPayload(ctx.http, params);
+    const read = () =>
+      ctx.http.request({
+        method: 'GET',
+        path: `${REPO_PATH}/issues/{number}`,
+        pathParams: { owner: params.owner, repo: params.repo, number: String(params.number) },
+      });
+    const before =
+      params.title === undefined ? issueForUpdate(ctx, await read(), params) : undefined;
+    const title = params.title ?? before!.title;
     const body: Record<string, unknown> = {
       repo: params.repo,
       title,
       body: params.body,
-      labels: joinLabels(params.labels),
+      labels,
       milestone: params.milestone,
     };
     if (params.state !== undefined) {
+      if (params.state === 'progressing')
+        throw unsupportedCapabilityError('atomgit', 'issues.update.progressing');
       body.state = toAtomGitState(params.state);
     }
 
     const response = await ctx.http.request<unknown>({
       method: 'PATCH',
+      singleAttempt: true,
+      allowEmptyOk: true,
       path: '/repos/{owner}/issues/{number}',
       pathParams: { owner: params.owner, number: String(params.number) },
       body,
     });
-    return mapIssue(params.owner, params.repo, response.json);
+    requireCompleted(ctx.http, response);
+    const ack = response.json;
+    const empty =
+      ack === undefined ||
+      (ack !== null &&
+        typeof ack === 'object' &&
+        !Array.isArray(ack) &&
+        Object.keys(ack).length === 0);
+    const fact = empty ? await read() : response;
+    return mapIssue(
+      params.owner,
+      params.repo,
+      confirmIssueUpdate(
+        ctx,
+        fact,
+        { ...params, title },
+        { verifiedId: positiveDecimal(before?.id) },
+      ),
+    );
   }
+
+  private readonly issueComment = commentResource('issues', mapComment, {
+    emptyAcknowledgement: true,
+  });
+  private readonly pullComment = commentResource('pulls', mapComment, {
+    emptyAcknowledgement: true,
+  });
+  readonly getIssueComment = this.issueComment.get;
+  readonly updateIssueComment = this.issueComment.update;
+  readonly deleteIssueComment = this.issueComment.delete;
+  readonly getPullRequestComment = this.pullComment.get;
+  readonly updatePullRequestComment = this.pullComment.update;
+  readonly deletePullRequestComment = this.pullComment.delete;
 
   async listIssueComments(
     ctx: AdapterCtx,
@@ -323,12 +381,14 @@ class AtomGitAdapter
   async getPullRequest(
     ctx: AdapterCtx,
     params: WithProvider<GetPullRequestParams>,
+    edits?: UpdatePullRequestParams,
   ): Promise<PullRequest> {
     const response = await ctx.http.request<unknown>({
       method: 'GET',
       path: `${REPO_PATH}/pulls/{number}`,
       pathParams: { ...repoParams(params.owner, params.repo), number: String(params.number) },
     });
+    if (edits) requirePullEdits(ctx.http, response, edits);
     requirePullNumber(ctx.http, response, response.json, params.number);
     const detail = asRecord(response.json);
     if (mapRef(detail.head) && mapRef(detail.base)) {
@@ -365,6 +425,27 @@ class AtomGitAdapter
     return pullFromResponse(mapPullRequest, ctx, params, response);
   }
 
+  async updatePullRequest(
+    ctx: AdapterCtx,
+    params: WithProvider<UpdatePullRequestParams>,
+  ): Promise<PullRequest> {
+    if (params.state !== undefined)
+      throw unsupportedCapabilityError('atomgit', 'pulls.update.state');
+    const response = await ctx.http.request({
+      method: 'PATCH',
+      path: `${REPO_PATH}/pulls/{number}`,
+      pathParams: { owner: params.owner, repo: params.repo, number: String(params.number) },
+      body: { title: params.title, body: params.body },
+    });
+    requireCompleted(ctx.http, response);
+    // AtomGit documents only edited fields, not a complete PR or its target ref.
+    const ack = asRecord(response.json);
+    if (response.status === 200) requirePullEdits(ctx.http, response, params);
+    if (ack.number !== undefined || ack.iid !== undefined)
+      requirePullNumber(ctx.http, response, ack, params.number);
+    return this.getPullRequest(ctx, params, params);
+  }
+
   async mergePullRequest(
     ctx: AdapterCtx,
     params: WithProvider<MergePullRequestParams>,
@@ -397,7 +478,8 @@ class AtomGitAdapter
     );
     // AtomGit's PR comments live under `/merge_requests/{n}/notes` in the UI but
     // the API keeps the Gitee-compatible `/pulls/{n}/comments` path.
-    return this.listComments(ctx, params, `${REPO_PATH}/pulls/{number}/comments`, parentUrl);
+    const rows = await pullConversationRows(ctx, params);
+    return rows.map((row) => mapComment(params.owner, params.repo, row, parentUrl));
   }
 
   async createPullRequestComment(
@@ -604,21 +686,72 @@ class AtomGitAdapter
   /* Label                                                                  */
   /* ---------------------------------------------------------------------- */
 
-  async listLabels(ctx: AdapterCtx, params: WithProvider<ListLabelsParams>): Promise<Label[]> {
-    const entries = await collectPages<unknown>(
+  async getLabel(
+    ctx: AdapterCtx,
+    params: WithProvider<GetLabelParams>,
+    edits?: UpdateLabelParams,
+  ): Promise<Label> {
+    const labels = await this.listLabels(
+      ctx,
+      {
+        ...params,
+        requireComplete: true,
+        maxPages: MAX_PAGES_LIMIT,
+      },
+      edits,
+    );
+    const label = labels.find((entry) => entry.name === params.name);
+    if (!label)
+      throw new GitForgeError({
+        code: 'NOT_FOUND',
+        provider: 'atomgit',
+        capability: 'labels.get',
+        message: 'Label absent from the complete repository catalog',
+      });
+    return label;
+  }
+
+  async updateLabel(ctx: AdapterCtx, params: WithProvider<UpdateLabelParams>): Promise<Label> {
+    if (params.description !== undefined)
+      throw unsupportedCapabilityError('atomgit', 'labels.update.description');
+    const response = await ctx.http.request({
+      method: 'PATCH',
+      ...namedLabelPath(params),
+      query: {
+        name: params.newName,
+        color: params.color === undefined ? undefined : labelColorForAtomGit(params.color),
+      },
+    });
+    requireCompleted(ctx.http, response);
+    if (response.status === 204)
+      return this.getLabel(ctx, { ...params, name: params.newName ?? params.name }, params);
+    return mapLabel(
+      params.owner,
+      params.repo,
+      requireLabel(ctx.http, response, params.newName ?? params.name, params),
+    );
+  }
+
+  async deleteLabel(ctx: AdapterCtx, params: WithProvider<DeleteLabelParams>): Promise<void> {
+    await deleteResource(ctx.http, namedLabelPath(params));
+  }
+
+  async listLabels(
+    ctx: AdapterCtx,
+    params: WithProvider<ListLabelsParams>,
+    edits?: UpdateLabelParams,
+  ): Promise<Label[]> {
+    const entries = await catalogRows(
       ctx.http,
-      {
-        method: 'GET',
-        path: `${REPO_PATH}/labels`,
-        pathParams: repoParams(params.owner, params.repo),
-      },
-      {
-        maxPages: params.maxPages,
-        requireComplete: params.requireComplete,
-        selectItems: (raw, { response }) =>
-          selectLabelRows(ctx.http, response, params.requireComplete),
-        keyOf: labelKeyOf(),
-      },
+      params,
+      undefined,
+      edits
+        ? (raw, response) => {
+            const name = edits.newName ?? edits.name;
+            if (asRecord(raw).name === name)
+              requireLabel(ctx.http, { ...response, json: raw }, name, edits);
+          }
+        : undefined,
     );
     return entries.map((entry) => mapLabel(params.owner, params.repo, entry));
   }

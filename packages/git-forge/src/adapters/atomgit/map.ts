@@ -144,11 +144,11 @@ export function mapUsers(raw: unknown): UserRef[] | undefined {
 /**
  * Folds an AtomGit issue state into the binary contract.
  *
- * AtomGit reports `open` / `closed`; an unknown value is treated as
+ * AtomGit reports `open` or `opened` / `closed`; an unknown value is treated as
  * closed so it cannot masquerade as active.
  */
 export function mapIssueState(raw: unknown): IssueState {
-  return raw === 'open' ? 'open' : 'closed';
+  return raw === 'open' || raw === 'opened' ? 'open' : 'closed';
 }
 
 /**
@@ -222,6 +222,7 @@ export function mapIssue(owner: string, repo: string, raw: unknown): Issue {
   }
   // `issue_state` is the workflow label (待办的 / …). Measured: issues with
   // `state: 'closed'` still report 待办的, so it is display text only.
+  if (typeof record.issue_state === 'string') issue.issue_state = record.issue_state;
   const stateLabel = str(record.issue_state) ?? str(asRecord(record.issue_state_detail).title);
   if (stateLabel !== undefined) {
     issue.state_label = stateLabel;

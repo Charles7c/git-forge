@@ -260,6 +260,7 @@ export function mapIssue(owner: string, repo: string, raw: unknown): Issue {
   if (nativeState !== undefined) {
     issue.native_state = nativeState;
   }
+  if (typeof record.issue_state === 'string') issue.issue_state = record.issue_state;
   const stateLabel = str(asRecord(record.issue_state_detail).title) ?? str(record.issue_state);
   if (stateLabel !== undefined) {
     issue.state_label = stateLabel;
