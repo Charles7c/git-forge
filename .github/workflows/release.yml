@@ -12,7 +12,11 @@ on:
         required: true
         type: string
       publish:
-        description: Publish both packages to npm (unchecked = rehearsal only)
+        description: Publish to npm (unchecked = rehearsal only)
+        type: boolean
+        default: false
+      recover_mcp_040:
+        description: Recover only the missing MCP 0.4.0 from the frozen release
         type: boolean
         default: false
 
@@ -26,6 +30,7 @@ concurrency:
 env:
   RELEASE_SHA: ${{ inputs.sha }}
   RELEASE_VERSION: ${{ inputs.version }}
+  RECOVER_MCP_040: ${{ inputs.recover_mcp_040 }}
   ARCHIVE_DIR: ${{ github.workspace }}-release-archives
 
 jobs:
@@ -74,6 +79,12 @@ jobs:
           printf '%s\n' '{"name":"release-smoke","private":true}' > "$consumer/package.json"
           (cd "$consumer" && npm install --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ "$ARCHIVE_DIR/sdk.tgz" "$ARCHIVE_DIR/mcp.tgz")
           GIT_FORGE_SMOKE_CONSUMER="$consumer" pnpm test:e2e
+      - name: Verify frozen archives, original SDK and absent MCP (read-only)
+        if: matrix.node == 22 && inputs.recover_mcp_040
+        env:
+          SDK_SHA512: ${{ steps.inspect.outputs.sdk }}
+          MCP_SHA512: ${{ steps.inspect.outputs.mcp }}
+        run: node scripts/release.mjs rehearse-recovery-040
       - id: upload
         name: Keep the smoke-tested archives
         if: matrix.node == 22
@@ -113,7 +124,8 @@ jobs:
     needs: [check, verify-archives]
     environment: npm-release
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Two sequential read-backs can each consume ten minutes after a single write.
+    timeout-minutes: 35
     permissions:
       contents: read
       id-token: write

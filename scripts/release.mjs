@@ -15,6 +15,21 @@ const packages = [
   { key: 'sdk', name: sdk },
   { key: 'mcp', name: `${sdk}-mcp` },
 ];
+// Reviewed evidence for the one partial release. None of these are dispatch inputs.
+const original040 = {
+  RELEASE_VERSION: '0.4.0',
+  GITHUB_REF: 'refs/heads/main',
+  RELEASE_SHA: '431b09a90bf33188d51a39f2cff9c054db1315a6',
+  GITHUB_RUN_ID: '46262494517',
+  GITHUB_RUN_ATTEMPT: '1',
+};
+const frozen040 = {
+  sdk: '7b2202f1c350f40b4531e4b4d141d92213510a2f517d41ff4a25b1088615d01b70f51ea8adc7377bf802542d8f3a11954c6eb43c952733f06c4131255cbbe373',
+  mcp: 'cae03cb0f31475fd7df4e54d65767ada7808e6c36e960215e0e375f962c05d101256ada335198795e92036bbdaa92145ddf4c817ada7db916a21f287f5105e7a',
+};
+const sdkTarball040 = `${registry}/${sdk}/-/git-forge-0.4.0.tgz`;
+const readWindowMs = 10 * 60_000;
+const readIntervalMs = 15_000;
 
 /** The checked-out commit, dispatch ref and human confirmation must agree. */
 export function checkTarget(env, head) {
@@ -130,16 +145,34 @@ function versionUrl(name, version) {
   return `${registry}/${name.replace('/', '%2f')}/${version}`;
 }
 
-async function readRegistry(url) {
+async function readRegistry(url, budgetMs = 10_000) {
   return globalThis.fetch(url, {
     redirect: 'error',
-    signal: globalThis.AbortSignal.timeout(10000),
+    cache: 'no-store',
+    signal: globalThis.AbortSignal.timeout(Math.min(10_000, Math.ceil(budgetMs))),
   });
+}
+
+class PendingRead extends Error {}
+
+function requireReadable({ status }, what) {
+  const message = `${what}: HTTP ${status}`;
+  if ([404, 408, 429, 500, 502, 503, 504].includes(status)) throw new PendingRead(message);
+  assert.equal(status, 200, message);
+}
+
+/** Hash the official archive bytes, independently of the registry integrity field. */
+export async function readTarballHash(url, read) {
+  const response = await read(url);
+  requireReadable(response, 'registry tarball read');
+  return createHash('sha512')
+    .update(Buffer.from(await response.arrayBuffer()))
+    .digest('hex');
 }
 
 async function readBack(pkg, env, read) {
   const response = await read(versionUrl(pkg.name, env.RELEASE_VERSION));
-  assert.equal(response.status, 200, `registry version read: HTTP ${response.status}`);
+  requireReadable(response, 'registry version read');
   const meta = await response.json();
   assert.equal(meta.name, pkg.name);
   assert.equal(meta.version, env.RELEASE_VERSION);
@@ -149,23 +182,56 @@ async function readBack(pkg, env, read) {
     'registry integrity mismatch',
   );
   const path = `/-/npm/v1/attestations/${pkg.name}@${env.RELEASE_VERSION}`;
+  if (meta.dist.attestations == null) throw new PendingRead('provenance link not visible yet');
   const url = new URL(meta.dist.attestations.url);
   assert.equal(url.origin, registry);
   assert.equal(decodeURIComponent(url.pathname), path, 'wrong attestation endpoint');
   // Use a constructed registry URL, never a URL (or redirect) supplied by the package.
   const bundle = await read(`${registry}${path.replace(pkg.name, pkg.name.replace('/', '%2f'))}`);
-  assert.equal(bundle.status, 200, `registry provenance read: HTTP ${bundle.status}`);
-  checkProvenance(await bundle.json(), pkg, env);
+  requireReadable(bundle, 'registry provenance read');
+  const body = await bundle.json();
+  if (Array.isArray(body.attestations) && body.attestations.length === 0)
+    throw new PendingRead('provenance not visible yet');
+  checkProvenance(body, pkg, env);
+  return meta.dist;
 }
 
-/** Refuse all collisions up front. Never retry writes; retry only public registry reads. */
-export async function release(archives, env, { read, publish, pause }) {
+/** Read-only gate. Only the pinned 0.4.0 incident can have a published SDK. */
+export async function preflight(
+  archives,
+  env,
+  { read, readTarballHash: hashPublic = readTarballHash },
+) {
+  const recovering = env.RECOVER_MCP_040 === 'true';
+  if (recovering)
+    assert.equal(env.RELEASE_VERSION, original040.RELEASE_VERSION, 'recovery is only for 0.4.0');
   for (const pkg of archives) {
     assert.equal(
       pkg.hash,
       env[`${pkg.key.toUpperCase()}_SHA512`],
       `${pkg.name}: archive differs from checks`,
     );
+    if (recovering)
+      assert.equal(pkg.hash, frozen040[pkg.key], `${pkg.name}: differs from frozen 0.4.0 archive`);
+  }
+  let targets = archives;
+  if (recovering) {
+    const [oldSdk, missingMcp] = archives;
+    // Bind the old proof to this repository but never use its commit/run for the new MCP write.
+    const dist = await readBack(
+      oldSdk,
+      { ...original040, GITHUB_REPOSITORY: env.GITHUB_REPOSITORY },
+      read,
+    );
+    assert.equal(dist.tarball, sdkTarball040, 'unexpected SDK tarball URL');
+    assert.equal(
+      await hashPublic(sdkTarball040, read),
+      frozen040.sdk,
+      'public SDK tarball digest mismatch',
+    );
+    targets = [missingMcp];
+  }
+  for (const pkg of targets) {
     const response = await read(versionUrl(pkg.name, env.RELEASE_VERSION));
     assert.equal(
       response.status,
@@ -173,20 +239,52 @@ export async function release(archives, env, { read, publish, pause }) {
       `${pkg.name}: expected absent version, got HTTP ${response.status}; stopping before publish`,
     );
   }
-  for (const pkg of archives) {
-    await publish(pkg.file);
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await readBack(pkg, env, read);
-        console.log(
-          `Verified ${pkg.name}@${env.RELEASE_VERSION} sha512:${pkg.hash} at ${env.RELEASE_SHA}`,
-        );
-        break;
-      } catch (error) {
-        if (attempt === 4) throw error;
-        await pause(attempt * 5000);
-      }
+  return targets;
+}
+
+function isTransientRead(error) {
+  return (
+    error instanceof PendingRead ||
+    error.name === 'TimeoutError' ||
+    ['EAI_AGAIN', 'ECONNRESET', 'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET'].includes(
+      error.cause?.code,
+    )
+  );
+}
+
+async function waitForReadBack(
+  pkg,
+  env,
+  { read, pause, now = () => globalThis.performance.now() },
+) {
+  const deadline = now() + readWindowMs;
+  const boundedRead = (url) => {
+    const remaining = deadline - now();
+    if (remaining <= 0) throw new PendingRead('registry read-back window expired');
+    return read(url, remaining);
+  };
+  for (;;) {
+    try {
+      await readBack(pkg, env, boundedRead);
+      return;
+    } catch (error) {
+      const remaining = deadline - now();
+      if (!isTransientRead(error) || remaining <= 0) throw error;
+      await pause(Math.min(readIntervalMs, remaining));
+      if (now() >= deadline) throw error;
     }
+  }
+}
+
+/** Run the same preflight immediately before writing; never retry npm publish. */
+export async function release(archives, env, io) {
+  const targets = await preflight(archives, env, io);
+  for (const pkg of targets) {
+    await io.publish(pkg.file);
+    await waitForReadBack(pkg, env, io);
+    console.log(
+      `Verified ${pkg.name}@${env.RELEASE_VERSION} sha512:${pkg.hash} at ${env.RELEASE_SHA} (run ${env.GITHUB_RUN_ID}/${env.GITHUB_RUN_ATTEMPT})`,
+    );
   }
 }
 
@@ -226,6 +324,14 @@ async function main(command, env) {
   const archives = inspectArchives(dir, version);
   if (command === 'inspect') {
     for (const { key, hash } of archives) console.log(`${key}=${hash}`);
+    return;
+  }
+  if (command === 'rehearse-recovery-040') {
+    assert.equal(env.RECOVER_MCP_040, 'true', 'explicit 0.4.0 recovery required');
+    await preflight(archives, env, { read: readRegistry });
+    console.log(
+      `0.4.0 recovery preflight passed: both frozen archives match, original SDK verified (run ${original040.GITHUB_RUN_ID}/${original040.GITHUB_RUN_ATTEMPT}), MCP absent. No writes.`,
+    );
     return;
   }
   assert.equal(command, 'publish');

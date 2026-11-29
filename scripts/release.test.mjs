@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { test } from 'node:test';
+import * as api from './release.mjs';
 import {
   checkManifest,
   checkProvenance,
@@ -43,13 +44,13 @@ const slsa = 'https://slsa.dev/provenance/v1';
 const publishType = 'https://github.com/npm/attestation/tree/main/specs/publish/v0.1';
 const repo = 'https://github.com/sample/git-forge';
 
-function statement(pkg) {
+function statement(pkg, source = env) {
   return {
     _type: 'https://in-toto.io/Statement/v1',
     predicateType: slsa,
     subject: [
       {
-        name: `pkg:npm/%40charles7c/${pkg.name.split('/')[1]}@1.2.3`,
+        name: `pkg:npm/%40charles7c/${pkg.name.split('/')[1]}@${source.RELEASE_VERSION}`,
         digest: { sha512: pkg.hash },
       },
     ],
@@ -62,9 +63,15 @@ function statement(pkg) {
             path: '.github/workflows/release.yml',
           },
         },
-        resolvedDependencies: [{ uri: `git+${repo}@refs/heads/main`, digest: { gitCommit: sha } }],
+        resolvedDependencies: [
+          { uri: `git+${repo}@refs/heads/main`, digest: { gitCommit: source.RELEASE_SHA } },
+        ],
       },
-      runDetails: { metadata: { invocationId: `${repo}/actions/runs/123/attempts/2` } },
+      runDetails: {
+        metadata: {
+          invocationId: `${repo}/actions/runs/${source.GITHUB_RUN_ID}/attempts/${source.GITHUB_RUN_ATTEMPT}`,
+        },
+      },
     },
   };
 }
@@ -86,52 +93,91 @@ function provenance(value) {
   };
 }
 
-// In-memory registry: only these four public endpoints exist. No npm process or network.
+const frozen = {
+  SDK_SHA512:
+    '7b2202f1c350f40b4531e4b4d141d92213510a2f517d41ff4a25b1088615d01b70f51ea8adc7377bf802542d8f3a11954c6eb43c952733f06c4131255cbbe373',
+  MCP_SHA512:
+    'cae03cb0f31475fd7df4e54d65767ada7808e6c36e960215e0e375f962c05d101256ada335198795e92036bbdaa92145ddf4c817ada7db916a21f287f5105e7a',
+};
+const previous = {
+  RELEASE_VERSION: '0.4.0',
+  RELEASE_SHA: '431b09a90bf33188d51a39f2cff9c054db1315a6',
+  GITHUB_RUN_ID: '46262494517',
+  GITHUB_RUN_ATTEMPT: '1',
+};
+const registry = 'https://registry.npmjs.org';
+const sdkTarball = `${registry}/${sdk}/-/git-forge-0.4.0.tgz`;
+
+// In-memory registry and clock. A recovery starts with only the historical SDK visible.
 function registryScenario(change = {}) {
+  const current = {
+    ...env,
+    ...(change.recovery && { ...frozen, RELEASE_VERSION: '0.4.0', RECOVER_MCP_040: 'true' }),
+    ...change.env,
+  };
+  const version = current.RELEASE_VERSION;
+  const packed = archives.map((pkg) => ({
+    ...pkg,
+    hash:
+      change.hash?.[pkg.key] ?? (change.recovery ? frozen : env)[`${pkg.key.toUpperCase()}_SHA512`],
+  }));
   const writes = [];
-  const visible = new Set();
+  const visible = new Set(change.recovery ? ['sdk.tgz'] : []);
   const reads = [];
-  const registry = 'https://registry.npmjs.org';
-  const run = () =>
-    release(
-      archives,
-      { ...env, ...change.env },
-      {
-        pause: () => Promise.resolve(),
-        publish(file) {
-          writes.push(file);
-          assert.notEqual(file, change.rejectWrite, 'write rejected');
-          visible.add(file);
-        },
-        read(url) {
-          reads.push(url);
-          for (const pkg of archives) {
-            const spec = pkg.name.replace('/', '%2f');
-            const attestationUrl = `${registry}/-/npm/v1/attestations/${spec}@1.2.3`;
-            if (url === `${registry}/${spec}/1.2.3`) {
-              if (!visible.has(pkg.file)) return { status: change.preflight?.[pkg.key] ?? 404 };
-              const meta = {
-                name: pkg.name,
-                version: '1.2.3',
-                dist: {
-                  integrity: `sha512-${Buffer.from(pkg.hash, 'hex').toString('base64')}`,
-                  attestations: { url: attestationUrl },
-                },
-              };
-              change.metadata?.(meta, pkg);
-              return { status: change.readStatus ?? 200, json: () => meta };
-            }
-            if (url === attestationUrl && visible.has(pkg.file)) {
-              const body = provenance(statement(pkg));
-              change.attestations?.(body, pkg);
-              return { status: change.attestationStatus ?? 200, json: () => body };
-            }
-          }
-          assert.fail(`unexpected request: ${url}`);
-        },
-      },
-    );
-  return { writes, reads, run };
+  const pauses = [];
+  let time = 0;
+  const io = {
+    now: () => time,
+    pause(ms) {
+      pauses.push(ms);
+      time += ms;
+    },
+    publish(file) {
+      writes.push(file);
+      assert.notEqual(file, change.rejectWrite, 'write rejected');
+      visible.add(file);
+    },
+    readTarballHash(url) {
+      reads.push(url);
+      assert.equal(url, sdkTarball);
+      return change.tarballHash ?? frozen.SDK_SHA512;
+    },
+    read(url) {
+      reads.push(url);
+      for (const pkg of packed) {
+        const spec = pkg.name.replace('/', '%2f');
+        const attestationUrl = `${registry}/-/npm/v1/attestations/${spec}@${version}`;
+        if (url === `${registry}/${spec}/${version}`) {
+          if (!visible.has(pkg.file)) return { status: change.preflight?.[pkg.key] ?? 404 };
+          const meta = {
+            name: pkg.name,
+            version,
+            dist: {
+              integrity: `sha512-${Buffer.from(pkg.hash, 'hex').toString('base64')}`,
+              attestations: { url: attestationUrl },
+              tarball: pkg.key === 'sdk' ? sdkTarball : undefined,
+            },
+          };
+          change.metadata?.(meta, pkg, time);
+          return { status: change.readStatus ?? 200, json: () => meta };
+        }
+        if (url === attestationUrl && visible.has(pkg.file)) {
+          const source = change.recovery && pkg.key === 'sdk' ? previous : current;
+          const body = provenance(statement(pkg, change.source?.[pkg.key] ?? source));
+          change.attestations?.(body, pkg);
+          return { status: change.attestationStatus ?? 200, json: () => body };
+        }
+      }
+      assert.fail(`unexpected request: ${url}`);
+    },
+  };
+  return {
+    writes,
+    reads,
+    pauses,
+    run: () => release(packed, current, io),
+    rehearse: () => api.preflight(packed, current, io),
+  };
 }
 
 test('dispatch must select the exact main commit and a stable version', () => {
@@ -310,4 +356,162 @@ test('a registry marker is not evidence: require the matching SLSA statement and
     mutate(s);
     assert.throws(() => checkProvenance(provenance(s), pkg, env));
   }
+});
+
+for (const recovery of [false, true]) {
+  test(`late provenance settles after 45s without repeating a write (recovery=${recovery})`, async () => {
+    const mock = registryScenario({
+      recovery,
+      metadata(meta, pkg, time) {
+        if (pkg.key === 'mcp' && time < 45_000) delete meta.dist.attestations;
+      },
+    });
+    await mock.run();
+    assert.deepEqual(mock.pauses, [15000, 15000, 15000]);
+    assert.deepEqual(mock.writes, recovery ? ['mcp.tgz'] : ['sdk.tgz', 'mcp.tgz']);
+  });
+}
+
+test('permanently unavailable GET exhausts its ten-minute budget; no second write', async () => {
+  const mock = registryScenario({ readStatus: 404 });
+  await assert.rejects(mock.run(), /HTTP 404/u);
+  assert.equal(
+    mock.pauses.reduce((a, b) => a + b, 0),
+    600_000,
+  );
+  assert.deepEqual(mock.writes, ['sdk.tgz']);
+});
+
+test('network timeout on a post-write GET can settle without a second publish', async () => {
+  const mock = registryScenario({
+    metadata(meta, pkg, time) {
+      if (!time) throw new globalThis.DOMException('GET timed out', 'TimeoutError');
+    },
+  });
+  await mock.run();
+  assert.deepEqual(mock.pauses, [15000]);
+  assert.deepEqual(mock.writes, ['sdk.tgz', 'mcp.tgz']);
+});
+
+for (const [label, change] of [
+  [
+    'digest',
+    {
+      metadata: (meta) => {
+        meta.dist.integrity = 'incorrect';
+      },
+    },
+  ],
+  [
+    'identity',
+    {
+      metadata: (meta) => {
+        meta.name = mcp;
+      },
+    },
+  ],
+  [
+    'publish-only',
+    {
+      attestations: (body) => {
+        body.attestations = [{ predicateType: publishType }];
+      },
+    },
+  ],
+  ['HTTP 403', { readStatus: 403 }],
+]) {
+  test(`definitive post-write mismatch does not poll: ${label}`, async () => {
+    const mock = registryScenario(change);
+    await assert.rejects(mock.run());
+    assert.deepEqual(mock.pauses, []);
+    assert.deepEqual(mock.writes, ['sdk.tgz']);
+  });
+}
+
+test('0.4.0 recovery preflight proves the old SDK, reads its tarball and requires absent MCP without writing', async () => {
+  const mock = registryScenario({ recovery: true });
+  const targets = await mock.rehearse();
+  assert.deepEqual(
+    targets.map((pkg) => pkg.name),
+    [mcp],
+  );
+  assert.deepEqual(mock.writes, []);
+  assert.deepEqual(mock.reads, [
+    `${registry}/@charles7c%2fgit-forge/0.4.0`,
+    `${registry}/-/npm/v1/attestations/@charles7c%2fgit-forge@0.4.0`,
+    sdkTarball,
+    `${registry}/@charles7c%2fgit-forge-mcp/0.4.0`,
+  ]);
+});
+
+for (const [label, change, reason] of [
+  ['other version', { env: { RELEASE_VERSION: '0.4.1' } }, /0\.4\.0/u],
+  [
+    'SDK repack with matching CI hash',
+    { env: { SDK_SHA512: env.SDK_SHA512 }, hash: { sdk: env.SDK_SHA512 } },
+    /frozen/u,
+  ],
+  [
+    'MCP repack with matching CI hash',
+    { env: { MCP_SHA512: env.MCP_SHA512 }, hash: { mcp: env.MCP_SHA512 } },
+    /frozen/u,
+  ],
+  ['other public SDK bytes', { tarballHash: env.SDK_SHA512 }, /tarball/u],
+  [
+    'foreign public tarball endpoint',
+    {
+      metadata: (meta) => {
+        meta.dist.tarball = 'https://other.invalid/archive.tgz';
+      },
+    },
+    /tarball/u,
+  ],
+  [
+    'wrong SDK integrity',
+    {
+      metadata: (meta) => {
+        meta.dist.integrity = 'incorrect';
+      },
+    },
+    /integrity/u,
+  ],
+  ['new commit on SDK proof', { source: { sdk: { ...previous, RELEASE_SHA: sha } } }, /commit/u],
+  [
+    'new invocation on SDK proof',
+    { source: { sdk: { ...previous, GITHUB_RUN_ID: '123' } } },
+    /invocation|actions\/runs/u,
+  ],
+  [
+    'wrong attempt on SDK proof',
+    { source: { sdk: { ...previous, GITHUB_RUN_ATTEMPT: '2' } } },
+    /invocation|attempts/u,
+  ],
+  ['MCP already exists', { preflight: { mcp: 200 } }, /HTTP 200/u],
+  ['MCP read is inconclusive', { preflight: { mcp: 503 } }, /HTTP 503/u],
+]) {
+  test(`recovery refuses before any write: ${label}`, async () => {
+    const mock = registryScenario({ recovery: true, ...change });
+    await assert.rejects(mock.run(), reason);
+    assert.deepEqual(mock.writes, []);
+    assert.deepEqual(mock.pauses, []);
+  });
+}
+
+test('a recovery MCP attestation from the historical run is rejected after exactly one MCP write', async () => {
+  const mock = registryScenario({ recovery: true, source: { mcp: previous } });
+  await assert.rejects(mock.run(), /commit/u);
+  assert.deepEqual(mock.writes, ['mcp.tgz']);
+  assert.deepEqual(mock.pauses, []);
+});
+
+test('public tarball SHA-512 is computed from the response bytes', async () => {
+  const hash = await api.readTarballHash(sdkTarball, () => new globalThis.Response('abc'));
+  assert.equal(
+    hash,
+    'ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f',
+  );
+  await assert.rejects(
+    api.readTarballHash(sdkTarball, () => new globalThis.Response(null, { status: 404 })),
+    /HTTP 404/u,
+  );
 });
