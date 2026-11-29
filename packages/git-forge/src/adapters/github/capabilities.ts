@@ -13,9 +13,10 @@
  */
 import type { CapabilityTable, ParamCapabilityTable } from '../../core/types.js';
 
-/** Method-level capabilities: all 39 are served by this adapter. */
+/** Method-level capabilities: all 40 are served by this adapter. */
 export const capabilities: CapabilityTable = {
   'issues.list': 'supported',
+  'issues.search': 'supported',
   'issues.get': 'supported',
   'issues.create': 'supported',
   'issues.update': 'supported',

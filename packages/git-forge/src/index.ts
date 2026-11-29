@@ -61,6 +61,7 @@ export {
   type ListCommentsParams,
   type ListIssueEventsParams,
   type ListIssuesParams,
+  type SearchIssuesParams,
   type ListLabelsParams,
   type ListOptions,
   type ListPullRequestsParams,

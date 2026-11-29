@@ -41,7 +41,7 @@ export interface ToolRegistryEntry {
 }
 
 /**
- * The 39 tools, in registration order.
+ * The 40 tools, in registration order.
  *
  * Exported so a test can assert the published list without duplicating it. The
  * tool count trails the capability count in two places: `git_create_or_update_file`
@@ -51,6 +51,7 @@ export interface ToolRegistryEntry {
  */
 export const TOOL_NAMES: readonly string[] = [
   'git_list_issues',
+  'git_search_issues',
   'git_get_issue',
   'git_create_issue',
   'git_update_issue',

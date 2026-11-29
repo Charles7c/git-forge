@@ -50,6 +50,7 @@ import type {
   ListCommentsParams,
   ListIssueEventsParams,
   ListIssuesParams,
+  SearchIssuesParams,
   ListLabelsParams,
   ListPullRequestsParams,
   ListReleasesParams,
@@ -116,6 +117,7 @@ export type PushFilesInput = PushFilesParams;
 
 /** Issue domain: list / get / create / update, their comments and label events. */
 export interface IssueDomain {
+  searchIssues(ctx: AdapterCtx, params: WithProvider<SearchIssuesParams>): Promise<Issue[]>;
   listIssues(ctx: AdapterCtx, params: WithProvider<ListIssuesParams>): Promise<Issue[]>;
   getIssue(ctx: AdapterCtx, params: WithProvider<GetIssueParams>): Promise<Issue>;
   createIssue(ctx: AdapterCtx, params: WithProvider<CreateIssueParams>): Promise<Issue>;

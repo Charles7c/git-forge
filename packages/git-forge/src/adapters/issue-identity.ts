@@ -25,10 +25,40 @@ export function issueForUpdate(
   p: GetIssueParams,
   options: { githubPreflight?: boolean; verifiedId?: number } = {},
 ): Record<string, unknown> & { title: string } {
+  return verifyIssueRow(ctx, response, response.json, p, options);
+}
+
+/** Check every supplied identity, even on a repository-scoped search endpoint. */
+export function issueSearchRow(
+  ctx: AdapterCtx,
+  response: HttpResponse,
+  raw: unknown,
+  ref: Pick<GetIssueParams, 'owner' | 'repo'>,
+): Record<string, unknown> {
+  const row = objectRow(raw);
+  const number = row?.number;
+  if (
+    !row ||
+    (!(typeof number === 'string' && number.trim() !== '' && number === number.trim()) &&
+      !(typeof number === 'number' && Number.isSafeInteger(number) && number > 0)) ||
+    'merge_request' in row ||
+    ('head' in row && 'base' in row)
+  )
+    throw ctx.http.invalidResponse(response, 'Invalid Issue search entry');
+  return verifyIssueRow(ctx, response, row, { ...ref, number }, { search: true });
+}
+
+function verifyIssueRow(
+  ctx: AdapterCtx,
+  response: HttpResponse,
+  raw: unknown,
+  p: GetIssueParams,
+  options: { githubPreflight?: boolean; verifiedId?: number; search?: boolean },
+): Record<string, unknown> & { title: string } {
   const http = ctx.http,
     provider = http.provider;
-  requireCompleted(http, response);
-  const row = objectRow(response.json);
+  requireCompleted(http, { ...response, json: raw });
+  const row = objectRow(raw);
   function reject(): never {
     throw http.invalidResponse(
       response,
@@ -45,7 +75,8 @@ export function issueForUpdate(
     !row.title.trim()
   )
     reject();
-  let scope = false,
+  // Only GitHub search is global; the others already identify the repo in the request path.
+  let scope = options.search === true && provider !== 'github',
     ordinaryIssueWebLink = false;
   function checkLink(link: unknown, view: 'api' | 'web', entity: 'issue' | 'repo'): void {
     if (link === undefined || link === null) return;
@@ -80,6 +111,7 @@ export function issueForUpdate(
   }
   checkLink(row.url, 'api', 'issue');
   checkLink(row.html_url, 'web', 'issue');
+  if (options.search) checkLink(row.web_url, 'web', 'issue');
   checkLink(row.repository_url, 'api', 'repo');
   if (row.repository !== undefined && row.repository !== null) {
     const repo = objectRow(row.repository);

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Search Issues across all states in one repository with plain keywords (`searchIssues`, `issues.search`, `git_search_issues`). Uses native search on all three providers, refuses incomplete results and runs in read-only mode. The workspace exposes 40 MCP tools; npm `0.3.0` exposes 39.
+
 ## 0.3.0
 
 ### Added

@@ -41,18 +41,18 @@ function capture(fn: () => void): GitForgeError {
 }
 
 describe('CAPABILITY_IDS', () => {
-  it('has exactly 39 entries', () => {
-    expect(CAPABILITY_IDS).toHaveLength(39);
+  it('has exactly 40 entries', () => {
+    expect(CAPABILITY_IDS).toHaveLength(40);
   });
 
   it('contains no duplicates', () => {
-    expect(new Set(CAPABILITY_IDS).size).toBe(39);
+    expect(new Set(CAPABILITY_IDS).size).toBe(40);
   });
 
-  it('is grouped as Issue 10 / PR 10 / Repo 5 / Files 4 / Branch 2 / Commit 2 / Release 1 / Label 5', () => {
+  it('is grouped as Issue 11 / PR 10 / Repo 5 / Files 4 / Branch 2 / Commit 2 / Release 1 / Label 5', () => {
     const count = (prefix: string): number =>
       CAPABILITY_IDS.filter((id) => id.startsWith(prefix)).length;
-    expect(count('issues.')).toBe(10);
+    expect(count('issues.')).toBe(11);
     expect(count('pulls.')).toBe(10);
     expect(count('repos.')).toBe(5);
     expect(count('files.')).toBe(4);
@@ -60,13 +60,14 @@ describe('CAPABILITY_IDS', () => {
     expect(count('commits.')).toBe(2);
     expect(count('releases.')).toBe(1);
     expect(count('labels.')).toBe(5);
-    expect(10 + 10 + 5 + 4 + 2 + 2 + 1 + 5).toBe(39);
+    expect(11 + 10 + 5 + 4 + 2 + 2 + 1 + 5).toBe(40);
   });
 
   it('lists the exact expected identifiers', () => {
     expect([...CAPABILITY_IDS].sort()).toEqual(
       [
         'issues.list',
+        'issues.search',
         'issues.get',
         'issues.create',
         'issues.update',
@@ -156,7 +157,8 @@ describe('WRITE_CAPABILITIES', () => {
 
   it('excludes every read capability', () => {
     const reads = CAPABILITY_IDS.filter((id) => !WRITE_CAPABILITIES.has(id));
-    expect(reads).toHaveLength(19);
+    expect(reads).toHaveLength(20);
+    expect(reads).toContain('issues.search');
     expect(reads).toContain('issues.list');
     expect(reads).toContain('repos.getFileContents');
     expect(reads).toContain('commits.get');
@@ -229,9 +231,10 @@ describe('assertCapabilityTableKeys', () => {
 
   it('rejects a table with an unexpected key and names it', () => {
     const error = capture(() =>
-      assertCapabilityTableKeys({ ...fullTable(), 'issues.search': 'supported' }),
+      assertCapabilityTableKeys({ ...fullTable(), 'issues.unknown': 'supported' }),
     );
-    expect(error.message).toContain('issues.search');
+    expect(error.code).toBe('INVALID_ARGUMENT');
+    expect(error.message).toContain('issues.unknown');
   });
 });
 

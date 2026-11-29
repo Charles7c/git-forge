@@ -57,6 +57,30 @@ export function registerIssueTools(server: McpServer, ctx: ToolContext): void {
   );
 
   server.registerTool(
+    'git_search_issues',
+    {
+      title: 'Search repository issues',
+      description: composeDescription({
+        summary:
+          'Searches one repository for plain keywords across all Issue states, not pull requests. Returns an error instead of a partial result.',
+        platforms: platformSummary(snapshot, 'issues.search'),
+        notes: [LISTING_NOTE],
+      }),
+      inputSchema: {
+        ...repoSchemas,
+        query: z
+          .string()
+          .min(1)
+          .describe(
+            'Plain keywords, including spaces and Unicode; not a provider query expression.',
+          ),
+        maxPages: maxPagesSchema,
+      },
+    },
+    (args) => wrap(() => ctx.client.searchIssues(args)),
+  );
+
+  server.registerTool(
     'git_get_issue',
     {
       title: 'Get issue',

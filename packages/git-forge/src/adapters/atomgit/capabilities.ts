@@ -17,9 +17,10 @@
  */
 import type { CapabilityTable, ParamCapabilityTable } from '../../core/types.js';
 
-/** Method-level capabilities: 38 of 39; `files.pushFiles` is absent by design. */
+/** Method-level capabilities: 39 of 40; `files.pushFiles` is absent by design. */
 export const capabilities: CapabilityTable = {
   'issues.list': 'supported',
+  'issues.search': 'supported',
   'issues.get': 'supported',
   'issues.create': 'supported',
   'issues.update': 'supported',

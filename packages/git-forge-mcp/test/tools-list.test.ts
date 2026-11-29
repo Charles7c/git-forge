@@ -9,7 +9,7 @@ import type { McpHarness } from './helpers/mcpHarness.js';
  * `tools/list` contract.
  *
  * The published tool list is the server's whole public surface, so it is asserted
- * three ways: the exact 39 names, per-tool schema facts the caller depends on
+ * three ways: the exact 40 names, per-tool schema facts the caller depends on
  * (provider enum, native issue id), and the generated platform sentences that
  * keep a description from drifting away from the capability tables.
  */
@@ -21,11 +21,11 @@ describe('tools/list', () => {
     harness = undefined;
   });
 
-  it('lists exactly the 39 documented git_ tools', async () => {
+  it('lists exactly the 40 documented git_ tools', async () => {
     harness = await connect();
     const { tools } = await harness.client.listTools();
 
-    expect(tools).toHaveLength(39);
+    expect(tools).toHaveLength(40);
     expect(tools.map((tool) => tool.name).sort()).toEqual([...TOOL_NAMES].sort());
     for (const tool of tools) {
       expect(tool.name.startsWith('git_')).toBe(true);
@@ -37,9 +37,9 @@ describe('tools/list', () => {
     const { tools } = await harness.client.listTools();
     const names = tools.map((tool) => tool.name);
 
-    // Issue (10), Pull request (10), Repository (4 + stargazers), Files (3),
+    // Issue (11), Pull request (10), Repository (4 + stargazers), Files (3),
     // Branch/commit (4), Release (1), Label (6).
-    expect(names.filter((name) => name.includes('issue'))).toHaveLength(10);
+    expect(names.filter((name) => name.includes('issue'))).toHaveLength(11);
     expect(names.filter((name) => name.includes('pull_request'))).toHaveLength(10);
     expect(
       names.filter((name) =>
@@ -114,6 +114,21 @@ describe('tools/list', () => {
     }
   });
 
+  it('exposes plain repository keywords and an optional page budget for search', async () => {
+    harness = await connect();
+    const { tools } = await harness.client.listTools();
+    const schema = tools.find((tool) => tool.name === 'git_search_issues')?.inputSchema;
+    expect(Object.keys(schema?.properties ?? {}).sort()).toEqual([
+      'maxPages',
+      'owner',
+      'provider',
+      'query',
+      'repo',
+    ]);
+    expect(schema?.required?.slice().sort()).toEqual(['owner', 'provider', 'query', 'repo']);
+    expect(schema?.properties?.query).toMatchObject({ type: 'string', minLength: 1 });
+  });
+
   it('accepts a string or a number for an issue id on the issue tools', async () => {
     harness = await connect();
     const { tools } = await harness.client.listTools();
@@ -174,14 +189,14 @@ describe('tools/list', () => {
     );
   });
 
-  it('still lists all 39 tools in read-only mode', async () => {
+  it('still lists all 40 tools in read-only mode', async () => {
     harness = await connect({
       tokens: {},
       readonly: true,
       configured: [],
     });
     const { tools } = await harness.client.listTools();
-    expect(tools).toHaveLength(39);
+    expect(tools).toHaveLength(40);
   });
 });
 

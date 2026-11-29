@@ -21,6 +21,7 @@ import { pullConversationRows } from '../comment-identity.js';
 import { commentResource } from '../comment-resource.js';
 import { issueLabelPayload } from '../issue-labels.js';
 import { confirmIssueUpdate } from '../issue-update.js';
+import { searchRepoIssues } from '../issue-search.js';
 import { selectIssueRows } from '../issues.js';
 import { catalogRows, namedLabelPath, requireLabel } from '../labels.js';
 import { sortEventsOldestFirst } from '../events.js';
@@ -98,6 +99,7 @@ import type {
   ListCommentsParams,
   ListIssueEventsParams,
   ListIssuesParams,
+  SearchIssuesParams,
   ListLabelsParams,
   ListPullRequestsParams,
   ListReleasesParams,
@@ -203,6 +205,10 @@ class GiteeAdapter
 
     const merged = dedupeBy(collected, (raw) => listKey(asRecord(raw).number));
     return merged.map((raw) => mapIssue(params.owner, params.repo, raw));
+  }
+
+  searchIssues(ctx: AdapterCtx, params: WithProvider<SearchIssuesParams>): Promise<Issue[]> {
+    return searchRepoIssues(ctx, params, 'q', mapIssue);
   }
 
   async getIssue(ctx: AdapterCtx, params: WithProvider<GetIssueParams>): Promise<Issue> {

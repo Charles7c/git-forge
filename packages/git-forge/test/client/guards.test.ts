@@ -129,7 +129,7 @@ const LABEL = { id: 1, name: 'bug', color: 'd73a4a', description: 'Something is 
 
 /**
  * One callable per method-level capability, all with a payload that passes
- * validation, so a test can drive the gate machinery for each of the 39.
+ * validation, so a test can drive the gate machinery for each of the 40.
  */
 const CALLS: Readonly<
   Record<
@@ -178,6 +178,10 @@ const CALLS: Readonly<
   'pulls.deleteComment': {
     method: 'deletePullRequestComment',
     invoke: (c, provider) => c.deletePullRequestComment({ provider, ...REPO, commentId: 1 }),
+  },
+  'issues.search': {
+    method: 'searchIssues',
+    invoke: (c, provider) => c.searchIssues({ provider, ...REPO, query: 'bug' }),
   },
   'issues.list': {
     method: 'listIssues',
@@ -413,6 +417,16 @@ const HAPPY_ROUTES = [
   { match: /\/issues\/\d+$/, responses: [jsonResponse(ISSUE)] },
   { match: /\/pulls\/\d+\/merge/, responses: [jsonResponse({ merged: true })] },
   { match: /\/pulls\/\d+$/, responses: [jsonResponse(PULL)] },
+  {
+    match: '/search/issues?',
+    responses: [jsonResponse({ total_count: 0, incomplete_results: false, items: [] })],
+  },
+  {
+    match: (call: { url: string }) =>
+      new URL(call.url).pathname.endsWith('/issues') &&
+      ['q', 'search'].some((k) => new URL(call.url).searchParams.has(k)),
+    responses: [jsonResponse([])],
+  },
   { match: /\/issues(\?|$)/, responses: [jsonResponse([ISSUE])] },
   { match: /\/pulls(\?|$)/, responses: [jsonResponse([PULL])] },
   { match: /\/issues$/, responses: [jsonResponse(ISSUE)] },
@@ -431,7 +445,7 @@ const HAPPY_ROUTES = [
 ];
 
 describe('facade wiring', () => {
-  it('exposes the 39 capabilities of every provider', () => {
+  it('exposes the 40 capabilities of every provider', () => {
     const { client } = buildClient();
     for (const provider of PROVIDERS) {
       expect(Object.keys(client.capabilities(provider)).sort()).toEqual([...CAPABILITY_IDS].sort());

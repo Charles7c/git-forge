@@ -20,6 +20,7 @@ import { issueLabelPayload } from '../issue-labels.js';
 import { issueForUpdate } from '../issue-identity.js';
 import { positiveDecimal } from '../../core/issue-number.js';
 import { confirmIssueUpdate } from '../issue-update.js';
+import { searchGitHubIssues } from '../issue-search.js';
 import { selectIssueRows } from '../issues.js';
 import { catalogRows, namedLabelPath, requireLabel } from '../labels.js';
 import { eventKeyOf, sortEventsOldestFirst } from '../events.js';
@@ -100,6 +101,7 @@ import type {
   ListCommentsParams,
   ListIssueEventsParams,
   ListIssuesParams,
+  SearchIssuesParams,
   ListLabelsParams,
   ListPullRequestsParams,
   ListReleasesParams,
@@ -222,6 +224,10 @@ class GitHubAdapter
     return entries
       .filter((entry) => !isPullRequestEntry(entry))
       .map((entry) => mapIssue(owner, repo, entry));
+  }
+
+  searchIssues(ctx: AdapterCtx, params: WithProvider<SearchIssuesParams>): Promise<Issue[]> {
+    return searchGitHubIssues(ctx, params, GITHUB_HEADERS, mapIssue);
   }
 
   async getIssue(ctx: AdapterCtx, params: WithProvider<GetIssueParams>): Promise<Issue> {

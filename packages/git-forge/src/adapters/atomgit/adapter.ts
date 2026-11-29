@@ -19,6 +19,7 @@ import { issueLabelPayload } from '../issue-labels.js';
 import { confirmIssueUpdate } from '../issue-update.js';
 import { positiveDecimal } from '../../core/issue-number.js';
 import { issueForUpdate } from '../issue-identity.js';
+import { searchRepoIssues } from '../issue-search.js';
 import { selectIssueRows } from '../issues.js';
 import { catalogRows, namedLabelPath, requireLabel } from '../labels.js';
 import { sortEventsOldestFirst } from '../events.js';
@@ -100,6 +101,7 @@ import type {
   ListCommentsParams,
   ListIssueEventsParams,
   ListIssuesParams,
+  SearchIssuesParams,
   ListLabelsParams,
   ListPullRequestsParams,
   ListReleasesParams,
@@ -185,6 +187,10 @@ class AtomGitAdapter
       },
     );
     return entries.map((entry) => mapIssue(params.owner, params.repo, entry));
+  }
+
+  searchIssues(ctx: AdapterCtx, params: WithProvider<SearchIssuesParams>): Promise<Issue[]> {
+    return searchRepoIssues(ctx, params, 'search', mapIssue);
   }
 
   async getIssue(ctx: AdapterCtx, params: WithProvider<GetIssueParams>): Promise<Issue> {

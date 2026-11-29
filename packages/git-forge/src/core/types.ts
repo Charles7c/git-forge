@@ -392,8 +392,9 @@ export interface Comment extends ModelIdentity {
 
 /** Runtime list of every method-level capability, grouped by domain. */
 export const CAPABILITY_IDS = [
-  // Issue (10)
+  // Issue (11)
   'issues.list',
+  'issues.search',
   'issues.get',
   'issues.create',
   'issues.update',
@@ -504,6 +505,12 @@ export interface ListIssuesParams extends RepoRef, ListOptions {
   labels?: string[];
   /** Milestone number; Gitee's list filter only accepts a title, so it rejects this. */
   milestone?: number;
+}
+
+/** Plain-keyword search within one repository, including closed Issues. */
+export interface SearchIssuesParams extends RepoRef, ListOptions {
+  /** Nonblank keywords, not a provider query expression. */
+  query: string;
 }
 
 /** Parameters of `getIssue`. */

@@ -28,6 +28,26 @@ it.each(['GITKIT_READONLY', 'GIT_FORGE_READONLY'])(
     await withLoopback(
       'github',
       (origin) => [
+        {
+          path: '/search/issues',
+          query: {
+            q: `repo:${owner}/${repo} is:issue in:title,body "缓存" "timeout"`,
+            page: '1',
+            per_page: '100',
+          },
+          body: {
+            total_count: 1,
+            incomplete_results: false,
+            items: [
+              {
+                number: 32,
+                state: 'closed',
+                title: '缓存 timeout',
+                repository_url: `https://api.github.com${repoPath}`,
+              },
+            ],
+          },
+        },
         { path: repoPath, body: repositoryFixture('github', origin) },
         {
           path: `${repoPath}/labels/qa%2Fverified`,
@@ -114,11 +134,12 @@ it.each(['GITKIT_READONLY', 'GIT_FORGE_READONLY'])(
           });
           send({ method: 'notifications/initialized' });
           const names = (await call('tools/list', {})).tools?.map(({ name }) => name);
-          expect(names).toHaveLength(39);
-          expect(new Set(names).size).toBe(39);
+          expect(names).toHaveLength(40);
+          expect(new Set(names).size).toBe(40);
           expect(names?.every((name) => name.startsWith('git_'))).toBe(true);
           expect(names).toEqual(
             expect.arrayContaining([
+              'git_search_issues',
               'git_get_label',
               'git_update_label',
               'git_delete_label',
@@ -146,6 +167,24 @@ it.each(['GITKIT_READONLY', 'GIT_FORGE_READONLY'])(
           expect(missing.isError).toBe(true);
           expect(missing.content?.[0]?.text).toContain('Set GITEE_TOKEN and restart the server');
           expect(requests()).toBe(0);
+          const search = await tool('git_search_issues', {
+            provider: 'github',
+            owner,
+            repo,
+            query: '缓存 timeout',
+            maxPages: 1,
+          });
+          expect(search.isError).not.toBe(true);
+          expect(JSON.parse(search.content![0]!.text)).toMatchObject([
+            {
+              provider: 'github',
+              owner,
+              repo,
+              number: '32',
+              state: 'closed',
+              title: '缓存 timeout',
+            },
+          ]);
           const success = await tool('git_get_repository', { provider: 'github', owner, repo });
           expect(success.isError).not.toBe(true);
           const block = success.content?.[0];

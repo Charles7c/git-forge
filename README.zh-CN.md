@@ -60,7 +60,7 @@ console.log(label.name, label.color);
 
 | 能力域与操作                                           | GitHub     | Gitee      | AtomGit    |
 | ------------------------------------------------------ | ---------- | ---------- | ---------- |
-| Issue：列表、详情、创建、修改                          | 支持       | 支持       | 支持       |
+| Issue：列表、详情、创建、修改、单仓搜索（工作区）      | 支持       | 支持       | 支持       |
 | Issue 标签变更事件（labeled / unlabeled / unknown）    | 支持       | 支持       | 支持       |
 | PR：列表、详情、创建、修改、合并                       | 支持       | 支持       | 支持       |
 | Issue 与 PR 普通对话评论：列表、单查、创建、修改、删除 | 支持       | 支持       | 支持       |
@@ -76,7 +76,7 @@ console.log(label.name, label.color);
 | 分支：列出/创建；提交：列出/详情                       | 支持       | 支持       | 支持       |
 | 发行版：列表                                           | 支持       | 支持       | 支持       |
 | 仓库标签：列出、按名查询、创建、确保存在、修改、删除   | 支持       | 支持       | 支持       |
-| 搜索、Tag、审查、通知、Actions、讨论、Gist             | 未实现 (S) | 未实现 (S) | 未实现 (S) |
+| 其他搜索、Tag、审查、通知、Actions、讨论、Gist         | 未实现 (S) | 未实现 (S) | 未实现 (S) |
 
 「支持」指已实现，并非线上账号的成功保证。P 表示该适配器不支持此操作或参数，发请求前即拒绝，不会悄悄忽略字段或将一次提交拆成多次。S 表示超出本 SDK 范围，没有对应方法或工具。可用 `capabilities(provider)` 与 `paramCapabilities(provider)` 检查后**显式选择**替代方案。例如 AtomGit 可逐文件写入，但多个这样的调用不具备原子性。
 
@@ -100,11 +100,11 @@ console.log(label.name, label.color);
 
 ### MCP 工具
 
-0.3.0 提供 **39 个工具**。调用时在下表的名称前加 `git_`（例如 `git_get_label`）。SDK 的 `bulk` 和 `capabilities` 等库函数不计入工具数。
+npm 已发布的 `0.3.0` 提供 **39 个工具**；当前工作区提供 **40 个**，新增 `git_search_issues`（SDK 方法为 `GitClient.searchIssues`）。传入 `provider`、`owner`、`repo` 和普通关键词 `query`，例如 `缓存 timeout`；搜索包含已关闭的 Issue，不包含 PR。不支持自定义查询表达式。各平台匹配范围及分页限制见[提供商搜索契约](./docs/providers.md#repository-issue-search)。调用时在下表的名称前加 `git_`（例如 `git_get_label`）。SDK 的 `bulk` 和 `capabilities` 等库函数不计入工具数。
 
 | 能力域                | git-forge 工具（省略前缀）                                                                                                                            |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Issue 与标签事件（5） | `list_issues`、`get_issue`、`create_issue`、`update_issue`、`list_issue_events`                                                                       |
+| Issue 与标签事件（6） | `list_issues`、`search_issues`、`get_issue`、`create_issue`、`update_issue`、`list_issue_events`                                                      |
 | Issue 评论（5）       | `list_issue_comments`、`get_issue_comment`、`create_issue_comment`、`update_issue_comment`、`delete_issue_comment`                                    |
 | PR（5）               | `list_pull_requests`、`get_pull_request`、`create_pull_request`、`update_pull_request`、`merge_pull_request`                                          |
 | PR 对话评论（5）      | `list_pull_request_comments`、`get_pull_request_comment`、`create_pull_request_comment`、`update_pull_request_comment`、`delete_pull_request_comment` |
@@ -168,7 +168,7 @@ console.log(label.name, label.color);
 
 只在客户端的**私有设置**里填入要用的平台令牌，空字符串表示未配置。如果客户端从环境变量或密钥管理器注入令牌，请省略对应的空键，避免覆盖已注入的值。不要提交真实令牌，也不要假设 JSON 会自动展开 `$GITHUB_TOKEN` 或 `${GITHUB_TOKEN}`。除非确实需要写入，否则保留 `"GIT_FORGE_READONLY": "1"`。
 
-与现有配置合并后重启服务。看到 39 个工具只说明启动成功，**不代表令牌有效**。要验证仓库访问权限，用 `git_get_repository` 读取一个你有权访问的仓库，传入对应的 `provider`、`owner` 和 `repo`。如果返回 `AUTH_MISSING`，说明服务进程没有收到该平台的令牌。
+与现有配置合并后重启服务。看到预期数量的工具只说明启动成功，**不代表令牌有效**。要验证仓库访问权限，用 `git_get_repository` 读取一个你有权访问的仓库，传入对应的 `provider`、`owner` 和 `repo`。如果返回 `AUTH_MISSING`，说明服务进程没有收到该平台的令牌。
 
 **如果没有列出工具**，先检查启动命令和 stderr（stdout 仅承载 MCP 协议）：
 

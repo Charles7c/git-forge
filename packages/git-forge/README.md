@@ -1,6 +1,6 @@
 # @charles7c/git-forge
 
-TypeScript SDK for GitHub, Gitee and AtomGit. Version `0.3.0` adds repository label management, pull request updates and single-comment operations. The companion MCP server exposes 39 tools. The SDK requires Node 20+ and ships ESM and CommonJS with type declarations and no third-party runtime dependencies.
+TypeScript SDK for GitHub, Gitee and AtomGit. Version `0.3.0` adds repository label management, pull request updates and single-comment operations. The npm `0.3.0` companion MCP server exposes 39 tools. The workspace adds `git.searchIssues({ provider, owner, repo, query })` (MCP tool 40). Supply plain keywords, not a query expression. The method searches all Issue states and rejects incomplete results; see the [provider search contracts](https://github.com/charles7c/git-forge/blob/main/docs/providers.md#repository-issue-search). The SDK requires Node 20+ and ships ESM and CommonJS with type declarations and no third-party runtime dependencies.
 
 To install or upgrade to the release tagged `latest` on npm, run `npm install @charles7c/git-forge@latest`. Commit your project's lockfile to reproduce that installation. For an offline installation, build the source and install the local SDK tarball (`pnpm --dir packages/git-forge pack`).
 

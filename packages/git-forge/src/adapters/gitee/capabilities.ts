@@ -19,9 +19,10 @@
  */
 import type { CapabilityTable, ParamCapabilityTable } from '../../core/types.js';
 
-/** Method-level capabilities: 38 of 39; stargazer listing is absent by platform fact. */
+/** Method-level capabilities: 39 of 40; stargazer listing is absent by platform fact. */
 export const capabilities: CapabilityTable = {
   'issues.list': 'supported',
+  'issues.search': 'supported',
   'issues.get': 'supported',
   'issues.create': 'supported',
   'issues.update': 'supported',

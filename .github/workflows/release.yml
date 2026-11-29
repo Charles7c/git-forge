@@ -1,0 +1,118 @@
+name: Release npm packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit SHA selected on main
+        required: true
+        type: string
+      version:
+        description: Exact stable version of both packages (X.Y.Z)
+        required: true
+        type: string
+      publish:
+        description: Publish both packages to npm (unchecked = rehearsal only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-release
+  cancel-in-progress: false
+
+env:
+  RELEASE_SHA: ${{ inputs.sha }}
+  RELEASE_VERSION: ${{ inputs.version }}
+  ARCHIVE_DIR: ${{ github.workspace }}/../release-archives
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+    outputs:
+      sdk: ${{ steps.inspect.outputs.sdk }}
+      mcp: ${{ steps.inspect.outputs.mcp }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node scripts/release.mjs guard
+      - run: node --test scripts/release.test.mjs
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm test:coverage
+      - run: pnpm test:e2e
+      - name: Pack tested builds on Node 22
+        if: matrix.node == 22
+        run: |
+          mkdir "$ARCHIVE_DIR"
+          pnpm --dir packages/git-forge pack --out "$ARCHIVE_DIR/sdk.tgz"
+          pnpm --dir packages/git-forge-mcp pack --out "$ARCHIVE_DIR/mcp.tgz"
+      - id: inspect
+        if: matrix.node == 22
+        run: node scripts/release.mjs inspect >> "$GITHUB_OUTPUT"
+      - name: Smoke test both archives in a clean consumer
+        if: matrix.node == 22
+        run: |
+          consumer=$(mktemp -d "$RUNNER_TEMP/consumer.XXXXXXXX")
+          printf '%s\n' '{"name":"release-smoke","private":true}' > "$consumer/package.json"
+          (cd "$consumer" && npm install --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ "$ARCHIVE_DIR/sdk.tgz" "$ARCHIVE_DIR/mcp.tgz")
+          GIT_FORGE_SMOKE_CONSUMER="$consumer" pnpm test:e2e
+      - id: upload
+        name: Keep the smoke-tested archives
+        if: matrix.node == 22
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-${{ github.run_attempt }}
+          path: ${{ env.ARCHIVE_DIR }}/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: inputs.publish && github.ref == 'refs/heads/main' && github.sha == inputs.sha
+    needs: check
+    environment: npm-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /scripts/release.mjs
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # Ships npm >= 11.5.1 for trusted publishing; no tool installation with OIDC.
+          node-version: '24.14.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.check.outputs.artifact }}
+          path: ${{ env.ARCHIVE_DIR }}
+          merge-multiple: true
+      - name: Publish verified archives in order and read back their provenance
+        env:
+          RELEASE_CONFIRMED: ${{ inputs.publish }}
+          SDK_SHA512: ${{ needs.check.outputs.sdk }}
+          MCP_SHA512: ${{ needs.check.outputs.mcp }}
+        run: node scripts/release.mjs publish

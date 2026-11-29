@@ -10,7 +10,7 @@ import { CAPABILITY_IDS, PROVIDERS } from './types.js';
 import type { CapabilityId, Provider } from './types.js';
 
 /**
- * Capabilities that mutate remote state: 20 of the 39.
+ * Capabilities that mutate remote state: 20 of the 40.
  *
  * Declared as a static set rather than inferred from the HTTP verb because the
  * facade's read-only gate must be decidable before dispatch. A test asserts that

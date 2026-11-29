@@ -149,6 +149,16 @@ function isBackwardRelation(relation: string): boolean {
   return relation === 'prev' || relation === 'first';
 }
 
+/** Explicit pagination evidence for search envelopes that also carry an exact result count. */
+export function searchPageEvidence(
+  headers: Headers,
+  page: number,
+): { minPage: number; terminal: boolean } {
+  const { minPage, terminal } = strictLinkEvidence(headers.get('link'), page);
+  const total = readStrictTotalPage(headers);
+  return { minPage: Math.max(minPage, total ?? 0), terminal: terminal || total === page };
+}
+
 /** Inputs for a single next-page decision. */
 export interface PageSignals {
   /** Raw `Link` header, or `null` when the provider sent none. */

@@ -60,7 +60,7 @@ Tokens are sent in `Authorization: Bearer`, not query strings. Configure only th
 
 | Domain and operation                                                  | GitHub | Gitee  | AtomGit |
 | --------------------------------------------------------------------- | ------ | ------ | ------- |
-| Issues: list, get, create, update                                     | Yes    | Yes    | Yes     |
+| Issues: list, get, create, update, search within one repo (workspace) | Yes    | Yes    | Yes     |
 | Issue label events (labeled / unlabeled / unknown)                    | Yes    | Yes    | Yes     |
 | Pull requests: list, get, create, update, merge                       | Yes    | Yes    | Yes     |
 | Issue and PR conversation comments: list, get, create, update, delete | Yes    | Yes    | Yes     |
@@ -76,7 +76,7 @@ Tokens are sent in `Authorization: Bearer`, not query strings. Configure only th
 | Branches: list/create; commits: list/get                              | Yes    | Yes    | Yes     |
 | Releases: list                                                        | Yes    | Yes    | Yes     |
 | Repository labels: list, get by name, create, ensure, update, delete  | Yes    | Yes    | Yes     |
-| Search, tags, reviews, notifications, Actions, discussions, gists     | No (S) | No (S) | No (S)  |
+| Other search; tags/reviews/notifications/Actions/discussions/gists    | No (S) | No (S) | No (S)  |
 
 Yes = implemented, not a guarantee about a live account. P = not supported by this SDK adapter: the adapter refuses before HTTP rather than silently dropping a field or splitting a commit. S = outside this SDK's scope; there is no such method/tool. Use `capabilities(provider)` and `paramCapabilities(provider)` to choose an alternative **explicitly**. For example, single-file changes are available on AtomGit, but several such calls are not atomic.
 
@@ -100,11 +100,11 @@ Use `ensureLabel` when you want a label to exist without changing one that's alr
 
 ### MCP tools
 
-Version 0.3.0 exposes **39 tools**. Use the `git_` prefix on every name below (for example, `git_get_label`). SDK helpers such as `bulk` and `capabilities` are not MCP tools.
+The npm release `0.3.0` exposes **39 tools**. This workspace exposes **40**: it adds `git_search_issues` (`GitClient.searchIssues` in the SDK). Pass `provider`, `owner`, `repo` and a plain `query` such as `缓存 timeout`; this searches all Issue states, not PRs. See the [provider search contracts](./docs/providers.md#repository-issue-search) for matching and limits. Use the `git_` prefix on every name below (for example, `git_get_label`). SDK helpers such as `bulk` and `capabilities` are not MCP tools.
 
 | Domain                       | git-forge tools (prefix omitted)                                                                                                                      |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Issues and label events (5)  | `list_issues`, `get_issue`, `create_issue`, `update_issue`, `list_issue_events`                                                                       |
+| Issues and label events (6)  | `list_issues`, `search_issues`, `get_issue`, `create_issue`, `update_issue`, `list_issue_events`                                                      |
 | Issue comments (5)           | `list_issue_comments`, `get_issue_comment`, `create_issue_comment`, `update_issue_comment`, `delete_issue_comment`                                    |
 | Pull requests (5)            | `list_pull_requests`, `get_pull_request`, `create_pull_request`, `update_pull_request`, `merge_pull_request`                                          |
 | PR conversation comments (5) | `list_pull_request_comments`, `get_pull_request_comment`, `create_pull_request_comment`, `update_pull_request_comment`, `delete_pull_request_comment` |
@@ -168,7 +168,7 @@ The examples use npm’s `latest` tag, so the configuration does not need editin
 
 Fill in only the tokens you need in your client's **private** settings. An empty string means “not configured”. If the client injects a token from its environment or secret store, omit the corresponding empty key so it does not override the secret. Do not commit tokens or assume JSON expands `$GITHUB_TOKEN` or `${GITHUB_TOKEN}`. Keep `GIT_FORGE_READONLY` set to `"1"` unless you intend to allow writes.
 
-Merge the entry into your settings and restart the server. Seeing 39 tools confirms the server started, **not** that a token is valid. To check repository access, run `git_get_repository` with that `provider` and the `owner` and `repo` of a repository you may read. `AUTH_MISSING` means the server did not receive a token for that provider.
+Merge the entry into your settings and restart the server. Seeing the expected tool count confirms the server started, **not** that a token is valid. To check repository access, run `git_get_repository` with that `provider` and the `owner` and `repo` of a repository you may read. `AUTH_MISSING` means the server did not receive a token for that provider.
 
 **If no tools appear**, check the startup command and stderr (stdout carries the MCP protocol):
 

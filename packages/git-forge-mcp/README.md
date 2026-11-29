@@ -1,6 +1,6 @@
 # @charles7c/git-forge-mcp
 
-A local stdio MCP server exposing 39 Git tools for GitHub, Gitee and AtomGit. Node 20+ required.
+A local stdio MCP server for GitHub, Gitee and AtomGit. The npm release `0.3.0` exposes 39 tools; the workspace exposes 40. Its new read-only `git_search_issues` accepts `provider`, `owner`, `repo`, plain keywords (`query`) and optional `maxPages`. It searches across all Issue states; see the [provider search contracts](https://github.com/charles7c/git-forge/blob/main/docs/providers.md#repository-issue-search). Node 20+ required.
 
 For Magpie or Cursor, add the entry below. `npx` requests the release tagged `latest` on npm and installs its SDK dependency. Restart the server to pick up a new release; replace `latest` with an exact version if you need reproducible launches.
 
@@ -22,7 +22,7 @@ For Magpie or Cursor, add the entry below. `npx` requests the release tagged `la
 }
 ```
 
-Fill in only the tokens for the providers you use, in private client settings. If the client injects a secret separately, omit its empty entry here. Restart the server after changing tokens. Listing 39 tools confirms startup, not authentication; use `git_get_repository` on a repository you may read to check access. The example blocks writes locally; remove `GIT_FORGE_READONLY` only if you intend to allow writes.
+Fill in only the tokens for the providers you use, in private client settings. If the client injects a secret separately, omit its empty entry here. Restart the server after changing tokens. Listing the expected tools confirms startup, not authentication; use `git_get_repository` on a repository you may read to check access. The example blocks writes locally; remove `GIT_FORGE_READONLY` only if you intend to allow writes.
 
 After initializing a session, send this read-only request. Replace the fictional owner and repository with one you can read, and `docs` with an existing task label:
 

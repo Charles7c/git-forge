@@ -100,6 +100,7 @@ import type {
   ListCommentsParams,
   ListIssueEventsParams,
   ListIssuesParams,
+  SearchIssuesParams,
   ListLabelsParams,
   ListPullRequestsParams,
   ListReleasesParams,
@@ -289,6 +290,40 @@ function validateListIssues(params: ListIssuesParams): void {
   assertOptionalOneOf('state', params.state, ['open', 'closed', 'all']);
   assertOptionalPositiveInt('milestone', params.milestone);
   validateListFilters(params);
+}
+
+// A colon also appears in ordinary technical terms (node:fs, std::vector).
+// Reject Issue search syntax by name; the adapter still quotes *every* keyword.
+const GITHUB_ISSUE_QUALIFIERS = new Set(
+  (
+    'repo org user is in type state reason author assignee mentions commenter involves team ' +
+    'label milestone project no has language archived locked created updated closed merged ' +
+    'comments interactions reactions sort draft base head linked status review reviewed-by ' +
+    'review-requested user-review-requested team-review-requested parent-issue sub-issues'
+  ).split(' '),
+);
+
+function isGitHubSearchOperator(word: string): boolean {
+  const qualifier = /^-?([\w-]+):(?!:)/.exec(word)?.[1];
+  return (
+    /^(?:AND|OR|NOT)$/.test(word) ||
+    (qualifier !== undefined && GITHUB_ISSUE_QUALIFIERS.has(qualifier.toLowerCase()))
+  );
+}
+
+function validateSearchIssues(params: ProviderParams<SearchIssuesParams>): void {
+  assertRepoRef(params);
+  assertNonEmpty('query', params.query);
+  assertMaxPages(params.maxPages);
+  if (params.provider !== 'github') return;
+  // URL encoding transports the query; it does not escape the GitHub query language.
+  const { owner, repo, query } = params;
+  if (/[^a-zA-Z0-9_.-]/.test(owner) || /[^a-zA-Z0-9_.-]/.test(repo))
+    throw invalidArgumentError('Invalid GitHub search owner/repo: expected repository slugs');
+  if (/["\\\p{Cc}]/u.test(query) || query.trim().split(/\s+/u).some(isGitHubSearchOperator))
+    throw invalidArgumentError(
+      'Invalid GitHub search query: use plain keywords, not qualifiers, quotes, escapes or boolean expressions',
+    );
 }
 
 function validateGetIssue(params: GetIssueParams): void {
@@ -586,6 +621,13 @@ export class GitClient {
   listIssues(params: ProviderParams<ListIssuesParams>): Promise<Issue[]> {
     return this.dispatch('listIssues', 'issues.list', params, validateListIssues, (p, ctx) =>
       ctx.adapter.listIssues(ctx.ctx, p),
+    );
+  }
+
+  /** Search one repository for plain keywords across all Issue states; never return a truncated result. */
+  searchIssues(params: ProviderParams<SearchIssuesParams>): Promise<Issue[]> {
+    return this.dispatch('searchIssues', 'issues.search', params, validateSearchIssues, (p, ctx) =>
+      ctx.adapter.searchIssues(ctx.ctx, p),
     );
   }
 
