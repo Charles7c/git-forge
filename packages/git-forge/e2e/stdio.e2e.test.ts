@@ -16,7 +16,7 @@ import {
 
 interface Result {
   protocolVersion?: string;
-  serverInfo?: { name: string };
+  serverInfo?: { name: string; version: string };
   tools?: { name: string }[];
   content?: { type: string; text: string }[];
   isError?: boolean;
@@ -27,7 +27,17 @@ it.each(['GITKIT_READONLY', 'GIT_FORGE_READONLY'])(
   async (flag) => {
     await withLoopback(
       'github',
-      (origin) => [{ path: repoPath, body: repositoryFixture('github', origin) }],
+      (origin) => [
+        { path: repoPath, body: repositoryFixture('github', origin) },
+        {
+          path: `${repoPath}/labels/qa%2Fverified`,
+          body: { name: 'qa/verified', color: 'ff0000' },
+        },
+        {
+          path: `${repoPath}/issues/comments/8`,
+          body: { id: 8, body: 'stdio comment', created_at: '2026-01-01T00:00:00Z' },
+        },
+      ],
       async (origin, requests) => {
         const manifest = manifestPath('git-forge-mcp');
         const { bin } = JSON.parse(readFileSync(manifest, 'utf8')) as {
@@ -84,13 +94,35 @@ it.each(['GITKIT_READONLY', 'GIT_FORGE_READONLY'])(
             }),
           ).toMatchObject({
             protocolVersion: '2025-03-26',
-            serverInfo: { name: 'git-forge-mcp' },
+            serverInfo: { name: 'git-forge-mcp', version: '0.3.0' },
           });
           send({ method: 'notifications/initialized' });
           const names = (await call('tools/list', {})).tools?.map(({ name }) => name);
-          expect(names).toHaveLength(29);
-          expect(new Set(names).size).toBe(29);
+          expect(names).toHaveLength(39);
+          expect(new Set(names).size).toBe(39);
           expect(names?.every((name) => name.startsWith('git_'))).toBe(true);
+          expect(names).toEqual(
+            expect.arrayContaining([
+              'git_get_label',
+              'git_update_label',
+              'git_delete_label',
+              'git_update_pull_request',
+              'git_get_issue_comment',
+              'git_update_issue_comment',
+              'git_delete_issue_comment',
+              'git_get_pull_request_comment',
+              'git_update_pull_request_comment',
+              'git_delete_pull_request_comment',
+            ]),
+          );
+          const refused = await tool('git_delete_pull_request_comment', {
+            provider: 'github',
+            owner,
+            repo,
+            commentId: 7,
+          });
+          expect(refused.isError).toBe(true);
+          expect(refused.content?.[0]?.text).toContain('[READONLY_BLOCKED]');
           const write = await tool('git_create_repository', { provider: 'github', name: repo });
           expect(write.isError).toBe(true);
           expect(write.content?.[0]?.text).toContain('[READONLY_BLOCKED]');
@@ -107,6 +139,28 @@ it.each(['GITKIT_READONLY', 'GIT_FORGE_READONLY'])(
             owner,
             repo,
             html_url: `${origin}/${owner}/${repo}`,
+          });
+          const label = await tool('git_get_label', {
+            provider: 'github',
+            owner,
+            repo,
+            name: 'qa/verified',
+          });
+          expect(label.isError).not.toBe(true);
+          expect(JSON.parse(label.content![0]!.text)).toMatchObject({
+            name: 'qa/verified',
+            color: '#ff0000',
+          });
+          const comment = await tool('git_get_pull_request_comment', {
+            provider: 'github',
+            owner,
+            repo,
+            commentId: 8,
+          });
+          expect(comment.isError).not.toBe(true);
+          expect(JSON.parse(comment.content![0]!.text)).toMatchObject({
+            id: 8,
+            body: 'stdio comment',
           });
         } finally {
           child.stdin.end();

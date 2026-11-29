@@ -1,6 +1,6 @@
 # @charles7c/git-forge-mcp
 
-A local stdio MCP server exposing 29 Git tools for GitHub, Gitee and AtomGit. Node 20+ required.
+A local stdio MCP server exposing 39 Git tools for GitHub, Gitee and AtomGit. Node 20+ required.
 
 For Magpie or Cursor, add this entry to your MCP client configuration:
 
@@ -10,7 +10,7 @@ For Magpie or Cursor, add this entry to your MCP client configuration:
     "git-forge": {
       "type": "stdio",
       "command": "npx",
-      "args": ["--yes", "@charles7c/git-forge-mcp@0.2.0"],
+      "args": ["--yes", "@charles7c/git-forge-mcp@0.3.0"],
       "env": {
         "GITHUB_TOKEN": "",
         "GITEE_TOKEN": "",
@@ -22,9 +22,34 @@ For Magpie or Cursor, add this entry to your MCP client configuration:
 }
 ```
 
-Fill in only the tokens for the providers you use, in private client settings. If the client injects a secret separately, omit its empty entry here. Restart the server after changing tokens. Listing 29 tools confirms startup, not authentication; use `git_get_repository` on a repository you may read to check access. The example blocks writes locally; remove `GIT_FORGE_READONLY` only if you intend to allow writes.
+Fill in only the tokens for the providers you use, in private client settings. If the client injects a secret separately, omit its empty entry here. Restart the server after changing tokens. Listing 39 tools confirms startup, not authentication; use `git_get_repository` on a repository you may read to check access. The example blocks writes locally; remove `GIT_FORGE_READONLY` only if you intend to allow writes.
 
-This release pairs with `@charles7c/git-forge@0.2.0`, which it declares as a dependency. `git_ensure_label` accepts an omitted `color` (needed only when the label has to be created), `git_create_label` still requires one, and `git_list_issue_events` reports `type: "unknown"` for a platform label change whose direction could not be read.
+After initializing a session, send this read-only request. Replace the fictional owner and repository with one you can read, and `docs` with an existing task label:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "method": "tools/call",
+  "params": {
+    "name": "git_get_label",
+    "arguments": {
+      "provider": "gitee",
+      "owner": "sample-team",
+      "repo": "example-project",
+      "name": "docs"
+    }
+  }
+}
+```
+
+On success, parse `result.content[0].text` as a label object. Gitee uses task labels, not `project_labels`. On AtomGit, lookup by name needs a complete, valid label list: `PAGINATION_LIMIT` or `PROVIDER_ERROR` does not mean the label is absent.
+
+Version 0.3.0 pairs with `@charles7c/git-forge@0.3.0`. Use `git_update_label` to change a repository label and `git_delete_label` to remove its definition, not to detach it from one issue. To rename, pass the current `name` and a `newName`; use the new name for later calls. The SDK rejects label updates containing `description` on Gitee and AtomGit before sending them. `git_ensure_label` leaves an existing label unchanged; it needs `color` only to create one. It is a write tool even if the label already exists.
+
+Use `git_update_pull_request` to edit a PR without merging it. For AtomGit, pass `title` or `body`, not `state`: AtomGit documents a string field but not its transition values, so the SDK rejects a patch containing `state` before sending it.
+
+Ordinary Issue and PR conversation comments now have get, update and delete tools in addition to list and create. Choose the tool for the parent conversation: GitHub shares the issue-comment API, but Gitee and AtomGit route PR comments separately. These tools do not manage review threads.
 
 For an offline installation, install the local SDK and MCP tarballs together and use the absolute paths to Node and the installed `dist/index.js`. The setup guide covers this and Windows `npx` troubleshooting. Stdout carries the protocol; stderr carries the startup banner.
 

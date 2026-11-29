@@ -44,7 +44,7 @@ function stateOf(call: MockCall): string | null {
 }
 
 describe('gitee adapter capability table', () => {
-  it('declares all 29 method-level capabilities with stargazer listing as the only gap', () => {
+  it('declares all 39 method-level capabilities with stargazer listing as the only gap', () => {
     expectCompleteCapabilityTable(giteeAdapter);
     expect(Object.keys(giteeAdapter.capabilities)).toHaveLength(CAPABILITY_IDS.length);
 

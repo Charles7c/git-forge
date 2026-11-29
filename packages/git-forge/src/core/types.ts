@@ -390,21 +390,28 @@ export interface Comment extends ModelIdentity {
 
 /** Runtime list of every method-level capability, grouped by domain. */
 export const CAPABILITY_IDS = [
-  // Issue (7)
+  // Issue (10)
   'issues.list',
   'issues.get',
   'issues.create',
   'issues.update',
   'issues.listComments',
   'issues.createComment',
+  'issues.getComment',
+  'issues.updateComment',
+  'issues.deleteComment',
   'issues.listEvents',
-  // Pull request (6)
+  // Pull request (10)
   'pulls.list',
   'pulls.get',
   'pulls.create',
+  'pulls.update',
   'pulls.merge',
   'pulls.listComments',
   'pulls.createComment',
+  'pulls.getComment',
+  'pulls.updateComment',
+  'pulls.deleteComment',
   // Repository (5)
   'repos.list',
   'repos.get',
@@ -424,13 +431,16 @@ export const CAPABILITY_IDS = [
   'commits.get',
   // Release (1)
   'releases.list',
-  // Label (2)
+  // Label (5)
   'labels.list',
   'labels.create',
+  'labels.get',
+  'labels.update',
+  'labels.delete',
 ] as const;
 
 /**
- * The 29 method-level capabilities delivered by v0.2.0.
+ * The method-level capabilities offered by the SDK.
  *
  * Derived from {@link CAPABILITY_IDS}, so the type and the runtime list cannot
  * drift apart.
@@ -444,6 +454,8 @@ export const PARAM_CAPABILITY_IDS = [
   'issues.list.milestoneFilter',
   'files.pushFiles.atomic',
   'repos.listStargazers.timestamps',
+  'labels.update.description',
+  'pulls.update.state',
 ] as const;
 
 /**
@@ -535,6 +547,19 @@ export interface CreateCommentParams extends RepoRef {
   body: string;
 }
 
+/** Identifies an issue or pull-request conversation comment, not its parent. */
+export interface GetCommentParams extends RepoRef {
+  commentId: number;
+}
+
+/** Replaces the comment text without changing its parent. */
+export interface UpdateCommentParams extends GetCommentParams {
+  body: string;
+}
+
+/** Parameters of `deleteIssueComment` and `deletePullRequestComment`. */
+export type DeleteCommentParams = GetCommentParams;
+
 /** Parameters of `listPullRequests`. */
 export interface ListPullRequestsParams extends RepoRef, ListOptions {
   state?: PullRequestState | 'all';
@@ -560,6 +585,13 @@ export interface CreatePullRequestParams extends RepoRef {
   base: string;
   body?: string;
   draft?: boolean;
+}
+
+/** Editable PR fields. State transitions require a documented platform mapping. */
+export interface UpdatePullRequestParams extends GetPullRequestParams {
+  title?: string;
+  body?: string;
+  state?: PullRequestState;
 }
 
 /** Parameters of `mergePullRequest`. */
@@ -602,6 +634,21 @@ export interface ListLabelsParams extends RepoRef, ListOptions {
   /** Reject with `PAGINATION_LIMIT` if the page budget may truncate the list. */
   requireComplete?: boolean;
 }
+
+/** Identifies a repository task label by its current name. */
+export interface GetLabelParams extends RepoRef {
+  name: string;
+}
+
+/** Edits only supplied fields; description is supported only on GitHub. */
+export interface UpdateLabelParams extends GetLabelParams {
+  newName?: string;
+  color?: string;
+  description?: string;
+}
+
+/** Parameters of `deleteLabel`. */
+export type DeleteLabelParams = GetLabelParams;
 
 /** Parameters of `createLabel`. */
 export interface CreateLabelParams extends RepoRef {

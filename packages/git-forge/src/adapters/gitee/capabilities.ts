@@ -19,7 +19,7 @@
  */
 import type { CapabilityTable, ParamCapabilityTable } from '../../core/types.js';
 
-/** Method-level capabilities: 28 of 29; stargazer listing is absent by platform fact. */
+/** Method-level capabilities: 38 of 39; stargazer listing is absent by platform fact. */
 export const capabilities: CapabilityTable = {
   'issues.list': 'supported',
   'issues.get': 'supported',
@@ -27,13 +27,20 @@ export const capabilities: CapabilityTable = {
   'issues.update': 'supported',
   'issues.listComments': 'supported',
   'issues.createComment': 'supported',
+  'issues.getComment': 'supported',
+  'issues.updateComment': 'supported',
+  'issues.deleteComment': 'supported',
   'issues.listEvents': 'supported',
   'pulls.list': 'supported',
   'pulls.get': 'supported',
   'pulls.create': 'supported',
+  'pulls.update': 'supported',
   'pulls.merge': 'supported',
   'pulls.listComments': 'supported',
   'pulls.createComment': 'supported',
+  'pulls.getComment': 'supported',
+  'pulls.updateComment': 'supported',
+  'pulls.deleteComment': 'supported',
   'repos.list': 'supported',
   'repos.get': 'supported',
   'repos.create': 'supported',
@@ -50,6 +57,9 @@ export const capabilities: CapabilityTable = {
   'releases.list': 'supported',
   'labels.list': 'supported',
   'labels.create': 'supported',
+  'labels.get': 'supported',
+  'labels.update': 'supported',
+  'labels.delete': 'supported',
 };
 
 /**
@@ -64,5 +74,7 @@ export const paramCapabilities: ParamCapabilityTable = {
   'pulls.list.milestoneFilter': 'supported',
   'issues.list.milestoneFilter': 'supported',
   'files.pushFiles.atomic': 'supported',
+  'pulls.update.state': 'supported',
+  'labels.update.description': 'unsupported',
   'repos.listStargazers.timestamps': 'unsupported',
 };

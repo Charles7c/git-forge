@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+### Added
+
+- Get a repository label by name, update it, or delete it (`getLabel`, `updateLabel`, `deleteLabel`). These operate on the repository's label catalog, not the labels attached to one issue. Gitee uses task labels, not `project_labels`. AtomGit looks up a name in a strict listing: a truncated or malformed catalog is an error, not a missing label.
+- Update an existing pull request with `updatePullRequest`; merging remains a separate operation. The SDK supports `state` changes on GitHub and Gitee. AtomGit's PR PATCH schema declares `state` as a string without defining transition values, so the SDK rejects `state` locally and supports title and body edits instead.
+- Get, update or delete a single Issue comment or PR conversation comment. PR review comments and threads are outside this API. GitHub routes ordinary PR comments through the issue-comment API; Gitee and AtomGit have separate PR comment endpoints.
+- The stdio MCP server exposes the same ten new operations, bringing the total from 29 to 39 tools. Read-only mode permits the new lookups and blocks the new writes.
+
 ## 0.2.0 — 2026-11-25
 
 Version 0.2.0 rather than 0.1.1: several results change meaning for existing

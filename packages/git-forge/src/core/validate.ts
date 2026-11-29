@@ -10,7 +10,7 @@ import { CAPABILITY_IDS, PROVIDERS } from './types.js';
 import type { CapabilityId, Provider } from './types.js';
 
 /**
- * Capabilities that mutate remote state: 13 of the 29.
+ * Capabilities that mutate remote state: 20 of the 39.
  *
  * Declared as a static set rather than inferred from the HTTP verb because the
  * facade's read-only gate must be decidable before dispatch. A test asserts that
@@ -21,9 +21,14 @@ export const WRITE_CAPABILITIES: ReadonlySet<CapabilityId> = new Set<CapabilityI
   'issues.create',
   'issues.update',
   'issues.createComment',
+  'issues.updateComment',
+  'issues.deleteComment',
   'pulls.create',
+  'pulls.update',
   'pulls.merge',
   'pulls.createComment',
+  'pulls.updateComment',
+  'pulls.deleteComment',
   'repos.create',
   'files.create',
   'files.update',
@@ -31,6 +36,8 @@ export const WRITE_CAPABILITIES: ReadonlySet<CapabilityId> = new Set<CapabilityI
   'files.pushFiles',
   'branches.create',
   'labels.create',
+  'labels.update',
+  'labels.delete',
 ]);
 
 /** Returns `true` when a capability mutates remote state. */
@@ -454,6 +461,23 @@ export function assertLabelName(field: string, value: unknown): asserts value is
   }
   if (Array.from(value).some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)) {
     invalid(field, 'must not contain control characters');
+  }
+}
+
+/** Validates a label before encoding it as one opaque URL segment. */
+export function assertLabelPathName(field: string, value: unknown): asserts value is string {
+  assertLabelName(field, value);
+  if (
+    value.includes('\\') ||
+    value.split('/').some((part) => part === '.' || part === '..') ||
+    /%(?:2e|2f|5c|25)/i.test(value)
+  ) {
+    invalid(field, 'must not contain traversal or encoded separators');
+  }
+  try {
+    encodeURIComponent(value);
+  } catch {
+    invalid(field, 'must be valid Unicode');
   }
 }
 

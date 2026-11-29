@@ -13,7 +13,7 @@ import {
   invalidArgumentError,
   isRateLimitResponse,
 } from './errors.js';
-import { assertFilePath, assertPathSegment } from './validate.js';
+import { assertFilePath, assertLabelPathName, assertPathSegment } from './validate.js';
 import { REDACTED, redactUrl, scrubSecrets } from './redact.js';
 import {
   computeDelay,
@@ -59,6 +59,8 @@ export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 /** A single request description produced by an adapter. */
 export interface HttpRequestSpec {
   method: HttpMethod;
+  /** An endpoint that acknowledges success with an empty 200 instead of a JSON entity. */
+  allowEmptyOk?: boolean;
   /**
    * Path template appended to the provider base URL, e.g.
    * `/repos/{owner}/{repo}/issues`.
@@ -116,7 +118,7 @@ export interface HttpClientOptions {
 export const DEFAULT_TIMEOUT_MS = 30_000;
 
 /** Default `User-Agent` sent when the caller supplies none. */
-export const DEFAULT_USER_AGENT = 'git-forge/0.2.0';
+export const DEFAULT_USER_AGENT = 'git-forge/0.3.0';
 
 /**
  * The request layer.
@@ -311,7 +313,13 @@ export class HttpClient {
         if (response.ok) throw this.invalidResponse(response, 'Expected a JSON response');
       }
     }
-    if (!text.length && response.ok && response.status !== 204 && response.status !== 205) {
+    if (
+      !text.length &&
+      response.ok &&
+      response.status !== 204 &&
+      response.status !== 205 &&
+      !(response.status === 200 && spec.allowEmptyOk)
+    ) {
       throw this.invalidResponse(response, 'Expected a JSON response');
     }
     if (!response.ok) {
@@ -474,6 +482,10 @@ function substitutePath(
         const key = /^\{(\w+)\}$/.exec(segment)?.[1];
         if (key !== undefined) {
           const value = params?.[key];
+          if (key === 'labelName') {
+            assertLabelPathName(key, value);
+            return encodeURIComponent(value);
+          }
           if (['path', 'ref', 'branch'].includes(key)) {
             assertFilePath(key, value);
             return value.split('/').map(encodeURIComponent).join('/');

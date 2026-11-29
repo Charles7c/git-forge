@@ -1,4 +1,5 @@
-import type { HttpClient, HttpResponse } from '../core/http.js';
+import type { GetLabelParams } from '../core/types.js';
+import type { HttpClient, HttpRequestSpec, HttpResponse } from '../core/http.js';
 
 /**
  * Validates a label page before mapping or deduplication can hide a bad row.
@@ -39,6 +40,29 @@ export function selectLabelRows(
     }
   }
   return raw;
+}
+
+/** Address a task label in the repository catalog, never an issue attachment or project label. */
+export function namedLabelPath({
+  owner,
+  repo,
+  name,
+}: GetLabelParams): Pick<HttpRequestSpec, 'path' | 'pathParams'> {
+  return {
+    path: '/repos/{owner}/{repo}/labels/{labelName}',
+    pathParams: { owner, repo, labelName: name },
+  };
+}
+
+/** Single-label responses must identify a resource, not just acknowledge a write. */
+export function requireLabel(
+  http: HttpClient,
+  response: HttpResponse,
+  expectedName: string,
+): unknown {
+  if (labelNameOf(response.json)?.toLowerCase() !== expectedName.toLowerCase())
+    throw http.invalidResponse(response, 'Expected the requested repository label');
+  return response.json;
 }
 
 /**

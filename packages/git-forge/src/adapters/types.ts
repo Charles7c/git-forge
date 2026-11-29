@@ -5,7 +5,7 @@
  * normalization. Retry, pagination, auth injection and error mapping all live in
  * `core`, so adapters stay thin and testable.
  *
- * A provider implements five domain interfaces plus a capability table. Methods
+ * A provider implements the domain interfaces plus a capability table. Methods
  * the provider does not support are filled with {@link unsupported} rather than
  * being left out, so a call that bypasses the facade still fails loudly instead
  * of returning fabricated data.
@@ -20,10 +20,17 @@ import type {
   Commit,
   CreateBranchParams,
   CreateCommentParams,
+  GetCommentParams,
+  UpdateCommentParams,
+  DeleteCommentParams,
   CreateIssueParams,
   CreateLabelParams,
+  GetLabelParams,
+  UpdateLabelParams,
+  DeleteLabelParams,
   CreateOrUpdateFileParams,
   CreatePullRequestParams,
+  UpdatePullRequestParams,
   CreateRepositoryParams,
   DeleteFileParams,
   FileContent,
@@ -109,6 +116,9 @@ export interface IssueDomain {
   getIssue(ctx: AdapterCtx, params: WithProvider<GetIssueParams>): Promise<Issue>;
   createIssue(ctx: AdapterCtx, params: WithProvider<CreateIssueParams>): Promise<Issue>;
   updateIssue(ctx: AdapterCtx, params: WithProvider<UpdateIssueParams>): Promise<Issue>;
+  getIssueComment(ctx: AdapterCtx, params: WithProvider<GetCommentParams>): Promise<Comment>;
+  updateIssueComment(ctx: AdapterCtx, params: WithProvider<UpdateCommentParams>): Promise<Comment>;
+  deleteIssueComment(ctx: AdapterCtx, params: WithProvider<DeleteCommentParams>): Promise<void>;
   listIssueComments(ctx: AdapterCtx, params: WithProvider<ListCommentsParams>): Promise<Comment[]>;
   createIssueComment(ctx: AdapterCtx, params: WithProvider<CreateCommentParams>): Promise<Comment>;
   /**
@@ -124,7 +134,7 @@ export interface IssueDomain {
   ): Promise<IssueEvent[]>;
 }
 
-/** Pull-request domain: list / get / create / merge and their comments. */
+/** Pull-request domain: list, get, create, update, merge and conversation comments. */
 export interface PullRequestDomain {
   listPullRequests(
     ctx: AdapterCtx,
@@ -135,10 +145,23 @@ export interface PullRequestDomain {
     ctx: AdapterCtx,
     params: WithProvider<CreatePullRequestParams>,
   ): Promise<PullRequest>;
+  updatePullRequest(
+    ctx: AdapterCtx,
+    params: WithProvider<UpdatePullRequestParams>,
+  ): Promise<PullRequest>;
   mergePullRequest(
     ctx: AdapterCtx,
     params: WithProvider<MergePullRequestParams>,
   ): Promise<PullRequest>;
+  getPullRequestComment(ctx: AdapterCtx, params: WithProvider<GetCommentParams>): Promise<Comment>;
+  updatePullRequestComment(
+    ctx: AdapterCtx,
+    params: WithProvider<UpdateCommentParams>,
+  ): Promise<Comment>;
+  deletePullRequestComment(
+    ctx: AdapterCtx,
+    params: WithProvider<DeleteCommentParams>,
+  ): Promise<void>;
   listPullRequestComments(
     ctx: AdapterCtx,
     params: WithProvider<ListCommentsParams>,
@@ -214,8 +237,11 @@ export interface ReleaseDomain {
   listReleases(ctx: AdapterCtx, params: WithProvider<ListReleasesParams>): Promise<Release[]>;
 }
 
-/** Label domain: list and create repository labels. */
+/** Label domain: read and maintain repository task labels. */
 export interface LabelDomain {
+  getLabel(ctx: AdapterCtx, params: WithProvider<GetLabelParams>): Promise<Label>;
+  updateLabel(ctx: AdapterCtx, params: WithProvider<UpdateLabelParams>): Promise<Label>;
+  deleteLabel(ctx: AdapterCtx, params: WithProvider<DeleteLabelParams>): Promise<void>;
   listLabels(ctx: AdapterCtx, params: WithProvider<ListLabelsParams>): Promise<Label[]>;
   createLabel(ctx: AdapterCtx, params: WithProvider<CreateLabelParams>): Promise<Label>;
 }

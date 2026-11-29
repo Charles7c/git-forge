@@ -7,7 +7,7 @@
  */
 
 /** Semantic version of this build. Kept in sync with `package.json`. */
-export const VERSION = '0.2.0';
+export const VERSION = '0.3.0';
 
 /* The facade: the only way to talk to a platform. */
 export { GitClient } from './client.js';
@@ -28,10 +28,17 @@ export {
   type ContentEncoding,
   type CreateBranchParams,
   type CreateCommentParams,
+  type GetCommentParams,
+  type UpdateCommentParams,
+  type DeleteCommentParams,
   type CreateIssueParams,
   type CreateLabelParams,
+  type GetLabelParams,
+  type UpdateLabelParams,
+  type DeleteLabelParams,
   type CreateOrUpdateFileParams,
   type CreatePullRequestParams,
+  type UpdatePullRequestParams,
   type CreateRepositoryParams,
   type DeleteFileParams,
   type EnsureLabelParams,

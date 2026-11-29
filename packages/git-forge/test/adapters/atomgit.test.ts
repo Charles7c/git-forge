@@ -38,7 +38,7 @@ async function expectGitForgeError(promise: Promise<unknown>): Promise<GitForgeE
 }
 
 describe('atomgit adapter capability table', () => {
-  it('declares all 29 capabilities with pushFiles as the only gap', () => {
+  it('declares all 39 capabilities with pushFiles as the only gap', () => {
     expectCompleteCapabilityTable(atomgitAdapter);
     expect(Object.keys(atomgitAdapter.capabilities)).toHaveLength(CAPABILITY_IDS.length);
 

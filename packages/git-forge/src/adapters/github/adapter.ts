@@ -13,8 +13,10 @@
  *   read tip, commit and tree; create tree and commit; update the ref
  *   chain, which yields exactly one commit.
  */
+import { deleteResource } from '../delete-resource.js';
+import { commentResource } from '../comment-resource.js';
 import { selectIssueRows } from '../issues.js';
-import { labelKeyOf, selectLabelRows } from '../labels.js';
+import { labelKeyOf, namedLabelPath, requireLabel, selectLabelRows } from '../labels.js';
 import { eventKeyOf, sortEventsOldestFirst } from '../events.js';
 import { collectPullRequests, pullFromResponse } from '../pulls.js';
 import type { HttpResponse } from '../../core/http.js';
@@ -70,8 +72,12 @@ import type {
   CreateCommentParams,
   CreateIssueParams,
   CreateLabelParams,
+  GetLabelParams,
+  UpdateLabelParams,
+  DeleteLabelParams,
   CreateOrUpdateFileParams,
   CreatePullRequestParams,
+  UpdatePullRequestParams,
   CreateRepositoryParams,
   DeleteFileParams,
   FileContent,
@@ -255,6 +261,16 @@ class GitHubAdapter
     return mapIssue(params.owner, params.repo, response.json);
   }
 
+  private readonly issueComment = commentResource('issues', mapComment, {
+    headers: GITHUB_HEADERS,
+  });
+  readonly getIssueComment = this.issueComment.get;
+  readonly updateIssueComment = this.issueComment.update;
+  readonly deleteIssueComment = this.issueComment.delete;
+  readonly getPullRequestComment = this.issueComment.get;
+  readonly updatePullRequestComment = this.issueComment.update;
+  readonly deletePullRequestComment = this.issueComment.delete;
+
   async listIssueComments(
     ctx: AdapterCtx,
     params: WithProvider<ListCommentsParams>,
@@ -371,6 +387,23 @@ class GitHubAdapter
       },
     });
     return pullFromResponse(mapPullRequest, ctx, params, response);
+  }
+
+  async updatePullRequest(
+    ctx: AdapterCtx,
+    params: WithProvider<UpdatePullRequestParams>,
+  ): Promise<PullRequest> {
+    const response = await ctx.http.request({
+      method: 'PATCH',
+      path: `${REPO_PATH}/pulls/{number}`,
+      pathParams: { owner: params.owner, repo: params.repo, number: String(params.number) },
+      headers: GITHUB_HEADERS,
+      body: { title: params.title, body: params.body, state: params.state },
+    });
+    if (response.status === 204) return this.getPullRequest(ctx, params);
+    return pullFromResponse(mapPullRequest, ctx, params, response, {
+      expectedNumber: params.number,
+    });
   }
 
   async mergePullRequest(
@@ -708,6 +741,39 @@ class GitHubAdapter
   /* ---------------------------------------------------------------------- */
   /* Label                                                                  */
   /* ---------------------------------------------------------------------- */
+
+  async getLabel(ctx: AdapterCtx, params: WithProvider<GetLabelParams>): Promise<Label> {
+    const response = await ctx.http.request({
+      method: 'GET',
+      ...namedLabelPath(params),
+      headers: GITHUB_HEADERS,
+    });
+    return mapLabel(params.owner, params.repo, requireLabel(ctx.http, response, params.name));
+  }
+
+  async updateLabel(ctx: AdapterCtx, params: WithProvider<UpdateLabelParams>): Promise<Label> {
+    const response = await ctx.http.request({
+      method: 'PATCH',
+      ...namedLabelPath(params),
+      headers: GITHUB_HEADERS,
+      body: {
+        new_name: params.newName,
+        description: params.description,
+        color: params.color === undefined ? undefined : labelColorForGitHub(params.color),
+      },
+    });
+    if (response.status === 204)
+      return this.getLabel(ctx, { ...params, name: params.newName ?? params.name });
+    return mapLabel(
+      params.owner,
+      params.repo,
+      requireLabel(ctx.http, response, params.newName ?? params.name),
+    );
+  }
+
+  async deleteLabel(ctx: AdapterCtx, params: WithProvider<DeleteLabelParams>): Promise<void> {
+    await deleteResource(ctx.http, { ...namedLabelPath(params), headers: GITHUB_HEADERS });
+  }
 
   async listLabels(ctx: AdapterCtx, params: WithProvider<ListLabelsParams>): Promise<Label[]> {
     const entries = await collectPages<unknown>(

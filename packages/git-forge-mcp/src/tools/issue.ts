@@ -1,5 +1,5 @@
 /**
- * Issue tools: list / get / create / update and the comment pair.
+ * Issue tools: issues, label events and ordinary conversation comments.
  *
  * Each handler does exactly four things — zod has already validated, so it maps
  * arguments onto the SDK call, awaits it, and lets `wrap` turn the outcome into
@@ -7,12 +7,13 @@
  */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
+import { registerCommentResource } from './comment-resource.js';
 import { wrap } from '../errors.js';
 import type { ToolContext } from './index.js';
 import { composeDescription, platformSummary, LISTING_NOTE, WRITE_NOTE } from './descriptions.js';
 import { issueNumberSchema, labelsSchema, maxPagesSchema, repoSchemas, z } from './schemas.js';
 
-/** Registers the six issue tools. */
+/** Registers the issue tools. */
 export function registerIssueTools(server: McpServer, ctx: ToolContext): void {
   const { snapshot } = ctx;
 
@@ -251,4 +252,5 @@ export function registerIssueTools(server: McpServer, ctx: ToolContext): void {
         }),
       ),
   );
+  registerCommentResource(server, ctx, 'Issue');
 }

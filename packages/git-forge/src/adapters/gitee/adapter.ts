@@ -15,8 +15,10 @@
  *   missing file path answers `200 + []` rather than 404, so existence can never
  *   be decided from the status code.
  */
+import { deleteResource } from '../delete-resource.js';
+import { commentResource } from '../comment-resource.js';
 import { selectIssueRows } from '../issues.js';
-import { labelKeyOf, selectLabelRows } from '../labels.js';
+import { labelKeyOf, namedLabelPath, requireLabel, selectLabelRows } from '../labels.js';
 import { sortEventsOldestFirst } from '../events.js';
 import { collectPullRequests, pullFromResponse } from '../pulls.js';
 import type { HttpResponse } from '../../core/http.js';
@@ -69,8 +71,12 @@ import type {
   CreateCommentParams,
   CreateIssueParams,
   CreateLabelParams,
+  GetLabelParams,
+  UpdateLabelParams,
+  DeleteLabelParams,
   CreateOrUpdateFileParams,
   CreatePullRequestParams,
+  UpdatePullRequestParams,
   CreateRepositoryParams,
   DeleteFileParams,
   FileContent,
@@ -239,6 +245,15 @@ class GiteeAdapter
     return mapIssue(params.owner, params.repo, response.json);
   }
 
+  private readonly issueComment = commentResource('issues', mapComment, { paramsIn: 'form' });
+  private readonly pullComment = commentResource('pulls', mapComment, { paramsIn: 'form' });
+  readonly getIssueComment = this.issueComment.get;
+  readonly updateIssueComment = this.issueComment.update;
+  readonly deleteIssueComment = this.issueComment.delete;
+  readonly getPullRequestComment = this.pullComment.get;
+  readonly updatePullRequestComment = this.pullComment.update;
+  readonly deletePullRequestComment = this.pullComment.delete;
+
   async listIssueComments(
     ctx: AdapterCtx,
     params: WithProvider<ListCommentsParams>,
@@ -352,6 +367,23 @@ class GiteeAdapter
       },
     });
     return pullFromResponse(mapPullRequest, ctx, params, response);
+  }
+
+  async updatePullRequest(
+    ctx: AdapterCtx,
+    params: WithProvider<UpdatePullRequestParams>,
+  ): Promise<PullRequest> {
+    const response = await ctx.http.request({
+      method: 'PATCH',
+      path: `${REPO_PATH}/pulls/{number}`,
+      pathParams: { owner: params.owner, repo: params.repo, number: String(params.number) },
+      paramsIn: 'form',
+      body: { title: params.title, body: params.body, state: params.state },
+    });
+    if (response.status === 204) return this.getPullRequest(ctx, params);
+    return pullFromResponse(mapPullRequest, ctx, params, response, {
+      expectedNumber: params.number,
+    });
   }
 
   async mergePullRequest(
@@ -630,6 +662,36 @@ class GiteeAdapter
   /* ---------------------------------------------------------------------- */
   /* Label                                                                  */
   /* ---------------------------------------------------------------------- */
+
+  async getLabel(ctx: AdapterCtx, params: WithProvider<GetLabelParams>): Promise<Label> {
+    const response = await ctx.http.request({ method: 'GET', ...namedLabelPath(params) });
+    return mapLabel(params.owner, params.repo, requireLabel(ctx.http, response, params.name));
+  }
+
+  async updateLabel(ctx: AdapterCtx, params: WithProvider<UpdateLabelParams>): Promise<Label> {
+    if (params.description !== undefined)
+      throw unsupportedCapabilityError('gitee', 'labels.update.description');
+    const response = await ctx.http.request({
+      method: 'PATCH',
+      ...namedLabelPath(params),
+      paramsIn: 'form',
+      body: {
+        name: params.newName,
+        color: params.color === undefined ? undefined : labelColorForGitee(params.color),
+      },
+    });
+    if (response.status === 204)
+      return this.getLabel(ctx, { ...params, name: params.newName ?? params.name });
+    return mapLabel(
+      params.owner,
+      params.repo,
+      requireLabel(ctx.http, response, params.newName ?? params.name),
+    );
+  }
+
+  async deleteLabel(ctx: AdapterCtx, params: WithProvider<DeleteLabelParams>): Promise<void> {
+    await deleteResource(ctx.http, namedLabelPath(params));
+  }
 
   async listLabels(ctx: AdapterCtx, params: WithProvider<ListLabelsParams>): Promise<Label[]> {
     const entries = await collectPages<unknown>(

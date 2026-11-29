@@ -9,7 +9,7 @@ import type { McpHarness } from './helpers/mcpHarness.js';
  * `tools/list` contract.
  *
  * The published tool list is the server's whole public surface, so it is asserted
- * three ways: the exact 29 names, per-tool schema facts the caller depends on
+ * three ways: the exact 39 names, per-tool schema facts the caller depends on
  * (provider enum, native issue id), and the generated platform sentences that
  * keep a description from drifting away from the capability tables.
  */
@@ -21,11 +21,11 @@ describe('tools/list', () => {
     harness = undefined;
   });
 
-  it('lists exactly the 29 documented git_ tools', async () => {
+  it('lists exactly the 39 documented git_ tools', async () => {
     harness = await connect();
     const { tools } = await harness.client.listTools();
 
-    expect(tools).toHaveLength(29);
+    expect(tools).toHaveLength(39);
     expect(tools.map((tool) => tool.name).sort()).toEqual([...TOOL_NAMES].sort());
     for (const tool of tools) {
       expect(tool.name.startsWith('git_')).toBe(true);
@@ -37,10 +37,10 @@ describe('tools/list', () => {
     const { tools } = await harness.client.listTools();
     const names = tools.map((tool) => tool.name);
 
-    // Issue (7), Pull request (6), Repository (4 + stargazers), Files (3),
-    // Branch/commit (4), Release (1), Label (3).
-    expect(names.filter((name) => name.includes('issue'))).toHaveLength(7);
-    expect(names.filter((name) => name.includes('pull_request'))).toHaveLength(6);
+    // Issue (10), Pull request (10), Repository (4 + stargazers), Files (3),
+    // Branch/commit (4), Release (1), Label (6).
+    expect(names.filter((name) => name.includes('issue'))).toHaveLength(10);
+    expect(names.filter((name) => name.includes('pull_request'))).toHaveLength(10);
     expect(
       names.filter((name) =>
         ['git_list_repositories', 'git_get_repository', 'git_create_repository'].includes(name),
@@ -56,7 +56,7 @@ describe('tools/list', () => {
     expect(names).toContain('git_delete_file');
     expect(names).toContain('git_push_files');
     expect(names).toContain('git_list_releases');
-    expect(names.filter((name) => name.includes('label'))).toHaveLength(3);
+    expect(names.filter((name) => name.includes('label'))).toHaveLength(6);
   });
 
   it('gives every tool a non-empty description mentioning the platforms', async () => {
@@ -143,7 +143,7 @@ describe('tools/list', () => {
     });
     const { tools } = await harness.client.listTools();
 
-    // 13 write tools: create_or_update_file covers files.create and files.update,
+    // 20 write tools: create_or_update_file covers files.create and files.update,
     // and ensure_label composes labels.list with labels.create.
     const blocked = tools.filter((tool) =>
       (tool.description ?? '').includes('blocked in readonly mode'),
@@ -163,18 +163,25 @@ describe('tools/list', () => {
         'git_merge_pull_request',
         'git_push_files',
         'git_update_issue',
+        'git_update_label',
+        'git_delete_label',
+        'git_update_pull_request',
+        'git_update_issue_comment',
+        'git_delete_issue_comment',
+        'git_update_pull_request_comment',
+        'git_delete_pull_request_comment',
       ].sort(),
     );
   });
 
-  it('still lists all 29 tools in read-only mode', async () => {
+  it('still lists all 39 tools in read-only mode', async () => {
     harness = await connect({
       tokens: {},
       readonly: true,
       configured: [],
     });
     const { tools } = await harness.client.listTools();
-    expect(tools).toHaveLength(29);
+    expect(tools).toHaveLength(39);
   });
 });
 

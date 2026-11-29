@@ -11,13 +11,19 @@
  * - response `url` fields point at `atomgit.com/api/v5/...`; every
  *   request is built from the configured base URL instead.
  */
+import { deleteResource } from '../delete-resource.js';
+import { commentResource } from '../comment-resource.js';
 import { selectIssueRows } from '../issues.js';
-import { labelKeyOf, selectLabelRows } from '../labels.js';
+import { labelKeyOf, namedLabelPath, requireLabel, selectLabelRows } from '../labels.js';
 import { sortEventsOldestFirst } from '../events.js';
 import { collectPullRequests, pullFromResponse, requirePullNumber } from '../pulls.js';
 import { confirmedSha, contentsBase64 } from '../../core/file-write.js';
-import { invalidArgumentError } from '../../core/errors.js';
-import { collectPages } from '../../core/paginate.js';
+import {
+  GitForgeError,
+  invalidArgumentError,
+  unsupportedCapabilityError,
+} from '../../core/errors.js';
+import { collectPages, MAX_PAGES_LIMIT } from '../../core/paginate.js';
 import type {
   AdapterCtx,
   BranchCommitDomain,
@@ -65,8 +71,12 @@ import type {
   CreateCommentParams,
   CreateIssueParams,
   CreateLabelParams,
+  GetLabelParams,
+  UpdateLabelParams,
+  DeleteLabelParams,
   CreateOrUpdateFileParams,
   CreatePullRequestParams,
+  UpdatePullRequestParams,
   CreateRepositoryParams,
   DeleteFileParams,
   FileContent,
@@ -228,6 +238,19 @@ class AtomGitAdapter
     return mapIssue(params.owner, params.repo, response.json);
   }
 
+  private readonly issueComment = commentResource('issues', mapComment, {
+    emptyAcknowledgement: true,
+  });
+  private readonly pullComment = commentResource('pulls', mapComment, {
+    emptyAcknowledgement: true,
+  });
+  readonly getIssueComment = this.issueComment.get;
+  readonly updateIssueComment = this.issueComment.update;
+  readonly deleteIssueComment = this.issueComment.delete;
+  readonly getPullRequestComment = this.pullComment.get;
+  readonly updatePullRequestComment = this.pullComment.update;
+  readonly deletePullRequestComment = this.pullComment.delete;
+
   async listIssueComments(
     ctx: AdapterCtx,
     params: WithProvider<ListCommentsParams>,
@@ -363,6 +386,25 @@ class AtomGitAdapter
       },
     });
     return pullFromResponse(mapPullRequest, ctx, params, response);
+  }
+
+  async updatePullRequest(
+    ctx: AdapterCtx,
+    params: WithProvider<UpdatePullRequestParams>,
+  ): Promise<PullRequest> {
+    if (params.state !== undefined)
+      throw unsupportedCapabilityError('atomgit', 'pulls.update.state');
+    const response = await ctx.http.request({
+      method: 'PATCH',
+      path: `${REPO_PATH}/pulls/{number}`,
+      pathParams: { owner: params.owner, repo: params.repo, number: String(params.number) },
+      body: { title: params.title, body: params.body },
+    });
+    // AtomGit documents only edited fields, not a complete PR or its target ref.
+    const ack = asRecord(response.json);
+    if (ack.number !== undefined || ack.iid !== undefined)
+      requirePullNumber(ctx.http, response, ack, params.number);
+    return this.getPullRequest(ctx, params);
   }
 
   async mergePullRequest(
@@ -603,6 +645,47 @@ class AtomGitAdapter
   /* ---------------------------------------------------------------------- */
   /* Label                                                                  */
   /* ---------------------------------------------------------------------- */
+
+  async getLabel(ctx: AdapterCtx, params: WithProvider<GetLabelParams>): Promise<Label> {
+    const labels = await this.listLabels(ctx, {
+      ...params,
+      requireComplete: true,
+      maxPages: MAX_PAGES_LIMIT,
+    });
+    const label = labels.find((entry) => entry.name === params.name);
+    if (!label)
+      throw new GitForgeError({
+        code: 'NOT_FOUND',
+        provider: 'atomgit',
+        capability: 'labels.get',
+        message: 'Label absent from the complete repository catalog',
+      });
+    return label;
+  }
+
+  async updateLabel(ctx: AdapterCtx, params: WithProvider<UpdateLabelParams>): Promise<Label> {
+    if (params.description !== undefined)
+      throw unsupportedCapabilityError('atomgit', 'labels.update.description');
+    const response = await ctx.http.request({
+      method: 'PATCH',
+      ...namedLabelPath(params),
+      query: {
+        name: params.newName,
+        color: params.color === undefined ? undefined : labelColorForAtomGit(params.color),
+      },
+    });
+    if (response.status === 204)
+      return this.getLabel(ctx, { ...params, name: params.newName ?? params.name });
+    return mapLabel(
+      params.owner,
+      params.repo,
+      requireLabel(ctx.http, response, params.newName ?? params.name),
+    );
+  }
+
+  async deleteLabel(ctx: AdapterCtx, params: WithProvider<DeleteLabelParams>): Promise<void> {
+    await deleteResource(ctx.http, namedLabelPath(params));
+  }
 
   async listLabels(ctx: AdapterCtx, params: WithProvider<ListLabelsParams>): Promise<Label[]> {
     const entries = await collectPages<unknown>(

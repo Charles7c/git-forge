@@ -87,7 +87,7 @@ describe('adapter registry', () => {
     expect(matrix).toEqual({ github: 'supported', gitee: 'supported', atomgit: 'unsupported' });
   });
 
-  it('covers all 29 capabilities with an implementation on every provider', () => {
+  it('covers all 39 capabilities with an implementation on every provider', () => {
     // Method names are checked by type, so here the runtime presence is asserted:
     // an `unsupported` entry still has to be a callable function.
     const methods = [
@@ -120,6 +120,16 @@ describe('adapter registry', () => {
       'listReleases',
       'listLabels',
       'createLabel',
+      'getLabel',
+      'updateLabel',
+      'deleteLabel',
+      'updatePullRequest',
+      'getIssueComment',
+      'updateIssueComment',
+      'deleteIssueComment',
+      'getPullRequestComment',
+      'updatePullRequestComment',
+      'deletePullRequestComment',
     ] as const;
     expect(methods).toHaveLength(CAPABILITY_IDS.length);
 

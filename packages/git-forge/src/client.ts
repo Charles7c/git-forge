@@ -5,7 +5,7 @@
  * order:
  *
  * 1. Parameter validation — `INVALID_ARGUMENT` for a malformed call.
- * 2. Read-only gate — `READONLY_BLOCKED` for any of the 12 write capabilities.
+ * 2. Read-only gate — `READONLY_BLOCKED` for any write capability.
  * 3. Token gate — `AUTH_MISSING` when the provider has no token configured.
  * 4. Method capability gate — `UNSUPPORTED_ON_PROVIDER` when the provider does
  *    not implement the method at all (AtomGit `files.pushFiles`).
@@ -42,6 +42,7 @@ import type { RetryPolicy } from './core/retry.js';
 import {
   assertFilePath,
   assertLabelName,
+  assertLabelPathName,
   assertMaxPages,
   assertNativeId,
   assertNonEmpty,
@@ -68,10 +69,17 @@ import type {
   Commit,
   CreateBranchParams,
   CreateCommentParams,
+  GetCommentParams,
+  UpdateCommentParams,
+  DeleteCommentParams,
   CreateIssueParams,
   CreateLabelParams,
+  GetLabelParams,
+  UpdateLabelParams,
+  DeleteLabelParams,
   CreateOrUpdateFileParams,
   CreatePullRequestParams,
+  UpdatePullRequestParams,
   CreateRepositoryParams,
   DeleteFileParams,
   EnsureLabelParams,
@@ -294,6 +302,17 @@ function validateCreatePullRequest(params: CreatePullRequestParams): void {
   assertOptionalBoolean('draft', params.draft);
 }
 
+function validateCommentId(params: GetCommentParams): void {
+  assertRepoRef(params);
+  if (!Number.isSafeInteger(params.commentId) || params.commentId <= 0)
+    throw invalidArgumentError('Invalid `commentId`: expected a positive safe integer');
+}
+
+function validateUpdateComment(params: UpdateCommentParams): void {
+  validateCommentId(params);
+  assertNonEmpty('body', params.body);
+}
+
 function validateCreateComment(params: CreateCommentParams): void {
   assertRepoRef(params);
   assertNativeId('number', params.number);
@@ -396,6 +415,25 @@ function validateListStargazers(params: ListStargazersParams): void {
   assertMaxPages(params.maxPages);
 }
 
+function validateNamedLabel(params: GetLabelParams): void {
+  assertRepoRef(params);
+  assertLabelPathName('name', params.name);
+}
+
+function validateUpdateLabel(params: UpdateLabelParams): void {
+  validateNamedLabel(params);
+  if (
+    params.newName === undefined &&
+    params.color === undefined &&
+    params.description === undefined
+  ) {
+    throw invalidArgumentError('Supply at least one of `newName`, `color` or `description`');
+  }
+  if (params.newName !== undefined) assertLabelPathName('newName', params.newName);
+  if (params.color !== undefined) normalizeLabelColor(params.color);
+  assertOptionalString('description', params.description);
+}
+
 function validateCreateLabel(params: CreateLabelParams): void {
   assertRepoRef(params);
   assertLabelName('name', params.name);
@@ -490,6 +528,39 @@ export class GitClient {
     );
   }
 
+  /** Get an ordinary issue comment by its ID. */
+  getIssueComment(params: ProviderParams<GetCommentParams>): Promise<Comment> {
+    return this.dispatch(
+      'getIssueComment',
+      'issues.getComment',
+      params,
+      validateCommentId,
+      (p, ctx) => ctx.adapter.getIssueComment(ctx.ctx, p),
+    );
+  }
+
+  /** Update an ordinary issue comment by its ID. */
+  updateIssueComment(params: ProviderParams<UpdateCommentParams>): Promise<Comment> {
+    return this.dispatch(
+      'updateIssueComment',
+      'issues.updateComment',
+      params,
+      validateUpdateComment,
+      (p, ctx) => ctx.adapter.updateIssueComment(ctx.ctx, p),
+    );
+  }
+
+  /** Delete an ordinary issue comment by its ID. */
+  deleteIssueComment(params: ProviderParams<DeleteCommentParams>): Promise<void> {
+    return this.dispatch(
+      'deleteIssueComment',
+      'issues.deleteComment',
+      params,
+      validateCommentId,
+      (p, ctx) => ctx.adapter.deleteIssueComment(ctx.ctx, p),
+    );
+  }
+
   /** Lists an issue's comments. */
   listIssueComments(params: ProviderParams<ListCommentsParams>): Promise<Comment[]> {
     return this.dispatch(
@@ -574,6 +645,27 @@ export class GitClient {
     );
   }
 
+  /** Updates a pull request; omitted fields are not sent. */
+  updatePullRequest(params: ProviderParams<UpdatePullRequestParams>): Promise<PullRequest> {
+    return this.dispatch(
+      'updatePullRequest',
+      'pulls.update',
+      params,
+      (p) => {
+        validateGetPullRequest(p);
+        assertOptionalNonEmpty('title', p.title);
+        assertOptionalString('body', p.body);
+        assertOptionalOneOf('state', p.state, ['open', 'closed']);
+        if (p.title === undefined && p.body === undefined && p.state === undefined)
+          throw invalidArgumentError('Specify at least one of `title`, `body` or `state`');
+      },
+      (p, ctx) => ctx.adapter.updatePullRequest(ctx.ctx, p),
+      (p, ctx) => {
+        if (p.state !== undefined) this.assertParamCapability(ctx, 'pulls.update.state');
+      },
+    );
+  }
+
   /** Merges a pull request and returns its post-merge state. */
   mergePullRequest(params: ProviderParams<MergePullRequestParams>): Promise<PullRequest> {
     return this.dispatch(
@@ -582,6 +674,39 @@ export class GitClient {
       params,
       validateMergePullRequest,
       (p, ctx) => ctx.adapter.mergePullRequest(ctx.ctx, p),
+    );
+  }
+
+  /** Get an ordinary pull-request comment by its ID. */
+  getPullRequestComment(params: ProviderParams<GetCommentParams>): Promise<Comment> {
+    return this.dispatch(
+      'getPullRequestComment',
+      'pulls.getComment',
+      params,
+      validateCommentId,
+      (p, ctx) => ctx.adapter.getPullRequestComment(ctx.ctx, p),
+    );
+  }
+
+  /** Update an ordinary pull-request comment by its ID. */
+  updatePullRequestComment(params: ProviderParams<UpdateCommentParams>): Promise<Comment> {
+    return this.dispatch(
+      'updatePullRequestComment',
+      'pulls.updateComment',
+      params,
+      validateUpdateComment,
+      (p, ctx) => ctx.adapter.updatePullRequestComment(ctx.ctx, p),
+    );
+  }
+
+  /** Delete an ordinary pull-request comment by its ID. */
+  deletePullRequestComment(params: ProviderParams<DeleteCommentParams>): Promise<void> {
+    return this.dispatch(
+      'deletePullRequestComment',
+      'pulls.deleteComment',
+      params,
+      validateCommentId,
+      (p, ctx) => ctx.adapter.deletePullRequestComment(ctx.ctx, p),
     );
   }
 
@@ -707,6 +832,35 @@ export class GitClient {
         assertMaxPages(p.maxPages);
       },
       (p, ctx) => ctx.adapter.listLabels(ctx.ctx, p),
+    );
+  }
+
+  /** Reads a repository task label by name. AtomGit requires a complete catalog. */
+  getLabel(params: ProviderParams<GetLabelParams>): Promise<Label> {
+    return this.dispatch('getLabel', 'labels.get', params, validateNamedLabel, (p, ctx) =>
+      ctx.adapter.getLabel(ctx.ctx, p),
+    );
+  }
+
+  /** Updates a task label, preserving omitted fields. */
+  updateLabel(params: ProviderParams<UpdateLabelParams>): Promise<Label> {
+    return this.dispatch(
+      'updateLabel',
+      'labels.update',
+      params,
+      validateUpdateLabel,
+      (p, ctx) => ctx.adapter.updateLabel(ctx.ctx, p),
+      (p, ctx) => {
+        if (p.description !== undefined)
+          this.assertParamCapability(ctx, 'labels.update.description');
+      },
+    );
+  }
+
+  /** Deletes a repository task label; no resource is returned. */
+  deleteLabel(params: ProviderParams<DeleteLabelParams>): Promise<void> {
+    return this.dispatch('deleteLabel', 'labels.delete', params, validateNamedLabel, (p, ctx) =>
+      ctx.adapter.deleteLabel(ctx.ctx, p),
     );
   }
 
