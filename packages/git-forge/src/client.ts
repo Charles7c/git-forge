@@ -171,25 +171,44 @@ const DEFAULT_ENDPOINTS: Readonly<Record<Provider, { api: string; web: string }>
 };
 
 /** Resolve Issue identity evidence once from configuration; never learn an origin from a response. */
-function issueWebBases(
+function issueLinkBases(
   provider: Provider,
   apiBase: string,
   explicitWeb?: string,
-): readonly string[] {
-  if (explicitWeb !== undefined) return [trimSlash(explicitWeb)];
+): NonNullable<AdapterCtx['issueLinks']> {
   const defaults = DEFAULT_ENDPOINTS[provider];
-  const api = new URL(apiBase),
-    publicApi = new URL(defaults.api);
+  const api = new URL(apiBase);
   const path = trimSlash(api.pathname);
-  if (api.origin === publicApi.origin && path === trimSlash(publicApi.pathname)) {
-    // AtomGit's documented public Issue examples also use its API origin for web permalinks.
-    return provider === 'atomgit' ? [defaults.web, api.origin] : [defaults.web];
-  }
+  const publicApi = api.href === new URL(defaults.api).href;
   const suffix = provider === 'github' ? '/api/v3' : '/api/v5';
-  if (path.endsWith(suffix)) return [api.origin + path.slice(0, -suffix.length)];
-  // A nonstandard proxy path does not establish a web mount. Preserve the legacy provider
-  // defaults, including AtomGit’s API-origin permalink for endpoints that return it.
-  return provider === 'atomgit' ? [defaults.web, api.origin] : [defaults.web];
+  const mounted = !publicApi && path.endsWith(suffix);
+  const primary =
+    explicitWeb !== undefined
+      ? trimSlash(explicitWeb)
+      : mounted
+        ? api.origin + path.slice(0, -suffix.length)
+        : defaults.web;
+  if (provider !== 'atomgit') return { web: [primary] };
+
+  // Public web aliases never become API self-link origins. Keep the historical
+  // v5 self-link origin separate from the allowlist used for HTML evidence.
+  const apiAlias = new URL(primary).origin;
+  if (explicitWeb !== undefined || mounted) return { web: [primary], apiAlias };
+  if (!publicApi) return { web: [api.origin], apiAlias: api.origin };
+  return { web: [primary, 'https://gitcode.com', api.origin], apiAlias };
+}
+
+/** Keep the validated intent across asynchronous proofs, requests and readbacks.
+ * File batches already materialize their entry plans synchronously in the adapter.
+ */
+function snapshotParams<T extends { provider: Provider; labels?: string[] }>(
+  input: T,
+  method: string,
+): T {
+  assertParamsObject(input, method);
+  const params = { ...input };
+  if (Array.isArray(params.labels)) params.labels = params.labels.slice();
+  return params;
 }
 
 /** Environment variable that supplies each provider's token. */
@@ -591,7 +610,7 @@ export class GitClient {
       'issues.update',
       params,
       validateUpdateIssue,
-      (p, ctx) => ctx.adapter.updateIssue(ctx.ctx, { ...p, labels: p.labels?.slice() }),
+      (p, ctx) => ctx.adapter.updateIssue(ctx.ctx, p),
       (p, ctx) => {
         if (p.state === 'progressing') this.assertParamCapability(ctx, 'issues.update.progressing');
         if (p.state_reason !== undefined)
@@ -964,8 +983,8 @@ export class GitClient {
    * It is still not a conditional create: two concurrent callers can race, and
    * the loser re-reads once before the upstream error is reported.
    */
-  async ensureLabel(params: ProviderParams<EnsureLabelParams>): Promise<Label> {
-    assertParamsObject(params, 'ensureLabel');
+  async ensureLabel(input: ProviderParams<EnsureLabelParams>): Promise<Label> {
+    const params = snapshotParams(input, 'ensureLabel');
     assertProvider(params.provider);
     try {
       validateEnsureLabel(params);
@@ -1173,7 +1192,7 @@ export class GitClient {
         caps: adapter.capabilities,
         paramCaps: adapter.paramCapabilities,
         webBaseUrl,
-        issueWebBases: issueWebBases(provider, baseUrl, credentials.webBaseUrl),
+        issueLinks: issueLinkBases(provider, baseUrl, credentials.webBaseUrl),
       },
     };
   }
@@ -1194,7 +1213,7 @@ export class GitClient {
    *
    * @param method      Method name, used in validation and read-only messages.
    * @param capabilityFor  Method-level capability, or a selector evaluated after validation.
-   * @param params      Caller payload; `provider` is read from it.
+   * @param input       Caller payload, captured before validation and dispatch.
    * @param validate    Parameter validator, run before any other gate.
    * @param run         Adapter call, reached only when every gate passes.
    * @param paramGate   Optional parameter-level capability check.
@@ -1202,14 +1221,14 @@ export class GitClient {
   private async dispatch<TParams extends { provider: Provider }, TResult>(
     method: string,
     capabilityFor: CapabilityId | ((params: TParams) => CapabilityId),
-    params: TParams,
+    input: TParams,
     validate: (params: TParams) => void,
     run: (params: TParams, ctx: ResolvedProvider) => Promise<TResult>,
     paramGate?: (params: TParams, ctx: ResolvedProvider) => void,
   ): Promise<TResult> {
     // Gate 1: the payload itself. Runs first so a malformed call is never
     // misreported as an auth or capability failure.
-    assertParamsObject(params, method);
+    const params = snapshotParams(input, method);
     assertProvider(params.provider);
     try {
       validate(params);

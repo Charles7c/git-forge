@@ -19,14 +19,18 @@ export function repoTail(
   if (typeof link !== 'string') return undefined;
   const api = new URL(ctx.http.baseUrl);
   const apiPath = api.pathname.replace(/\/$/, '');
-  const webBases = (issueEvidence && ctx.issueWebBases) || [ctx.webBaseUrl];
+  // GitHub conversation comments and their parents belong to the same Issues API installation.
+  const webBases = ((issueEvidence || ctx.http.provider === 'github') && ctx.issueLinks?.web) || [
+    ctx.webBaseUrl,
+  ];
   const prefixes =
     view === 'api'
       ? [`${api.origin}${apiPath}/repos/`]
       : webBases.map((base) => `${base.replace(/\/$/, '')}/`);
   if (issueEvidence && view === 'api' && ctx.http.provider === 'atomgit') {
     // Historic AtomGit self URLs use the web origin for /api/v5, never the reverse for an explicit UI override.
-    for (const web of webBases) prefixes.push(`${new URL(web).origin}${apiPath}/repos/`);
+    const alias = ctx.issueLinks?.apiAlias ?? new URL(ctx.webBaseUrl).origin;
+    prefixes.push(`${alias}${apiPath}/repos/`);
   }
   for (const prefix of prefixes) {
     if (!link.startsWith(prefix)) continue;

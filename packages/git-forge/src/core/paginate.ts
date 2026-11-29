@@ -83,8 +83,12 @@ function positivePageNumber(raw: string | undefined): number | null {
 }
 
 /** Reads pagination evidence without treating a partially parsed Link as terminal. */
-function strictLinkHint(header: string | null, page: number): boolean | undefined {
-  if (!header?.trim()) return undefined;
+function strictLinkEvidence(
+  header: string | null,
+  page: number,
+): { minPage: number; terminal: boolean } {
+  const evidence = { minPage: 0, terminal: false };
+  if (!header?.trim()) return evidence;
 
   const link = /<([^<>\s]+)>[ \t]*/y;
   // Sticky matches consume the field in order; commas inside a target or a
@@ -95,13 +99,13 @@ function strictLinkHint(header: string | null, page: number): boolean | undefine
   const separator = /(?:,[ \t]*)+/y;
   const field = header.trim();
   let cursor = separator.test(field) ? separator.lastIndex : 0;
-  if (cursor === field.length) return undefined;
+  if (cursor === field.length) return evidence;
   let terminal = true;
 
   while (cursor < field.length) {
     link.lastIndex = cursor;
     const target = link.exec(field)?.[1];
-    if (target === undefined) return undefined;
+    if (target === undefined) return evidence;
     cursor = link.lastIndex;
     let relations: string[] = [];
     let anchored = false;
@@ -109,34 +113,36 @@ function strictLinkHint(header: string | null, page: number): boolean | undefine
       param.lastIndex = cursor;
       const attribute = param.exec(field);
       const name = attribute?.[1]?.toLowerCase();
-      if (name === undefined) return undefined;
+      if (name === undefined) return evidence;
       cursor = param.lastIndex;
       if (name === 'anchor') anchored = true;
       if (name === 'rel' && relations.length === 0) {
         const value = attribute?.[2] ?? attribute?.[3] ?? attribute?.[4];
-        if (!value?.trim()) return undefined;
+        if (!value?.trim()) return evidence;
         relations = value.trim().toLowerCase().split(/\s+/);
       }
     }
     if (cursor < field.length) {
       separator.lastIndex = cursor;
-      if (!separator.test(field)) return undefined;
+      if (!separator.test(field)) return evidence;
       cursor = separator.lastIndex;
     }
 
-    if (!anchored && relations.includes('next')) return true;
-    if (!anchored && relations.includes('last')) {
-      // Inspect only the query from the URI reference, never its destination.
+    const next = relations.includes('next');
+    if (!anchored && (next || relations.includes('last'))) {
+      // Inspect only the ordinal, never follow the target. A later `last` can
+      // establish a stronger bound than the `next` that precedes it.
       const query = /^[^?#]*\?([^#]*)/.exec(target)?.[1];
       const pages = new URLSearchParams(query).getAll('page');
-      const last = pages.length === 1 ? positivePageNumber(pages[0]) : null;
-      if (last !== null && last > page) return true;
-      if (last !== page) terminal = false;
+      const ordinal = pages.length === 1 ? positivePageNumber(pages[0]) : null;
+      evidence.minPage = Math.max(evidence.minPage, ordinal ?? 0, next ? page + 1 : 0);
+      if (next || ordinal !== page) terminal = false;
     } else if (anchored || relations.length === 0 || !relations.every(isBackwardRelation)) {
       terminal = false;
     }
   }
-  return terminal ? false : undefined;
+  evidence.terminal = terminal;
+  return evidence;
 }
 
 function isBackwardRelation(relation: string): boolean {
@@ -157,6 +163,17 @@ export interface PageSignals {
   perPage: number;
 }
 
+/** Highest page that still needs to be visited according to this response. */
+function strictPageBound({ link, totalPage, page, itemCount, perPage }: PageSignals): number {
+  const evidence = strictLinkEvidence(link, page);
+  const total =
+    totalPage !== null && Number.isSafeInteger(totalPage) && totalPage > 0 ? totalPage : 0;
+  const bound = Math.max(evidence.minPage, total);
+  if (bound > page) return bound;
+  if (total === page || evidence.terminal) return page;
+  return itemCount > 0 && itemCount >= perPage ? page + 1 : page;
+}
+
 /**
  * Decides whether a following page exists.
  *
@@ -167,17 +184,9 @@ export interface PageSignals {
 export function resolveNextPage(signals: PageSignals, strict = false): boolean {
   const { link, totalPage, page, itemCount, perPage } = signals;
 
-  if (strict) {
-    const linkHint = strictLinkHint(link, page);
-    if (linkHint === true) return true;
-    if (totalPage !== null && Number.isSafeInteger(totalPage) && totalPage > 0) {
-      return page < totalPage;
-    }
-    if (linkHint === false) return false;
-  } else {
-    if (parseLinkHeader(link).next !== undefined) return true;
-    if (totalPage !== null && Number.isFinite(totalPage)) return page < totalPage;
-  }
+  if (strict) return strictPageBound(signals) > page;
+  if (parseLinkHeader(link).next !== undefined) return true;
+  if (totalPage !== null && Number.isFinite(totalPage)) return page < totalPage;
 
   // No usable header hints: a full page implies more may follow. An empty or
   // short page means we are done.
@@ -307,19 +316,28 @@ export interface CollectOptions<T> extends ListOptions {
  * By default the budget can truncate results; `requireComplete` rejects when
  * the final allowed page still indicates more data.
  */
-export async function collectPages<T>(
+export function collectPages<T>(
   http: HttpClient,
-  spec: Omit<HttpRequestSpec, 'query'> & {
-    /** Filters merged into every page request alongside `page`/`per_page`. */
-    query?: HttpRequestSpec['query'];
-  },
+  spec: HttpRequestSpec,
   options: CollectOptions<T>,
+): Promise<T[]> {
+  return collectEvidencePages(http, spec, options);
+}
+
+/** Internal adapter hook: a page may reveal rows whose membership requires a complete list.
+ * Retain earlier bounds without imposing strict collection on ordinary display-only calls. */
+export async function collectEvidencePages<T>(
+  http: HttpClient,
+  spec: HttpRequestSpec,
+  options: CollectOptions<T>,
+  needsProof?: () => boolean,
 ): Promise<T[]> {
   const perPage = normalizePerPage(options.perPage);
   const maxPages = normalizeMaxPages(options.maxPages);
-  const strict = options.requireComplete === true;
+  let strict = options.requireComplete === true;
   const collected: T[] = [];
   const baseQuery = { ...spec.query, ...options.query };
+  let requiredPage = 1;
 
   for (let page = 1; page <= maxPages; page += 1) {
     const response = await http.request<unknown>({
@@ -334,18 +352,22 @@ export async function collectPages<T>(
     const items = options.selectItems(response.json, { page, response });
     collected.push(...items);
 
-    const hasNext = resolveNextPage(
-      {
-        link: readHeader(response.headers, 'link') ?? null,
-        totalPage: strict ? readStrictTotalPage(response.headers) : readTotalPage(response.headers),
-        page,
-        itemCount: items.length,
-        perPage,
-      },
-      strict,
-    );
-
-    if (!hasNext) {
+    strict ||= needsProof?.() === true;
+    const signals = {
+      link: readHeader(response.headers, 'link') ?? null,
+      totalPage:
+        strict || needsProof
+          ? readStrictTotalPage(response.headers)
+          : readTotalPage(response.headers),
+      page,
+      itemCount: items.length,
+      perPage,
+    };
+    // A later short page cannot retract an earlier promise. Reaching that
+    // bound is not proof of termination either: inspect the current page too.
+    if (strict || needsProof) requiredPage = Math.max(requiredPage, strictPageBound(signals));
+    if (!strict && needsProof) signals.totalPage = readTotalPage(response.headers);
+    if (strict ? page >= requiredPage : !resolveNextPage(signals)) {
       break;
     }
     if (strict && page === maxPages) {

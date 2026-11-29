@@ -91,8 +91,8 @@ export interface AdapterCtx {
   paramCaps: ParamCapabilityTable;
   /** Web base URL used to derive `Branch.html_url` without an extra request. */
   webBaseUrl: string;
-  /** Configuration-derived web roots for checking Issue identity, not for building requests or display URLs. */
-  issueWebBases?: readonly string[];
+  /** Configuration-derived Issue evidence roots, never request destinations or display URLs. */
+  issueLinks?: { web: readonly string[]; apiAlias?: string };
 }
 
 /** Parameters carrying the resolved provider, threaded through by the facade. */

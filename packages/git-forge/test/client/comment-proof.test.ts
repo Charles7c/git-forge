@@ -71,6 +71,86 @@ describe('GitHub verified parent lookup', () => {
   });
 });
 
+describe.each(['Issue', 'PullRequest'] as const)('GHES %s comment web evidence', (kind) => {
+  const mount = 'https://ghe.example.invalid/forge';
+  const api = `${mount}/api/v3`;
+  const parent = `${api}${repo}/issues/11`;
+  const detail = `${api}${repo}/issues/comments/23`;
+  const path = `/${REPO.owner}/${REPO.repo}/${kind === 'Issue' ? 'issues' : 'pull'}/11`;
+  const params = { ...key, provider: 'github' as const };
+  function setup(commentWeb?: string, parentWeb?: string, webBaseUrl?: string) {
+    return buildClient({ github: { token: 'fixture', baseUrl: api, webBaseUrl } }, [
+      {
+        method: 'GET',
+        match: detail,
+        responses: [jsonResponse({ ...row, issue_url: parent, html_url: commentWeb })],
+      },
+      {
+        method: 'GET',
+        match: parent,
+        responses: [
+          jsonResponse({
+            ...issue,
+            url: parent,
+            html_url: parentWeb,
+            ...(kind === 'PullRequest' && {
+              pull_request: {
+                url: `${api}${repo}/pulls/11`,
+                html_url: parentWeb,
+                ...(parentWeb && {
+                  diff_url: `${parentWeb}.diff`,
+                  patch_url: `${parentWeb}.patch`,
+                }),
+              },
+            }),
+          }),
+        ],
+      },
+    ]);
+  }
+  it.each(['comment', 'parent', 'both', 'explicit'] as const)(
+    'accepts matching %s URLs without following them',
+    async (source) => {
+      const explicit = source === 'explicit' ? 'https://ui.example.invalid/tenant' : undefined;
+      const web = (explicit ?? mount) + path;
+      const { client, mock } = setup(
+        source === 'parent' ? undefined : `${web}#issuecomment-23`,
+        source === 'comment' ? undefined : web,
+        explicit,
+      );
+      await expect(client[`get${kind}Comment`](params)).resolves.toMatchObject({
+        id: 23,
+        body: 'note',
+      });
+      expect(mock.calls.map((c) => [c.method, c.url])).toEqual([
+        ['GET', detail],
+        ['GET', parent],
+      ]);
+    },
+  );
+  it.each([
+    ['public comment', `https://github.com${path}#issuecomment-23`, undefined, undefined],
+    ['public parent', undefined, `https://github.com${path}`, undefined],
+    ['wrong mount', undefined, `https://ghe.example.invalid${path}`, undefined],
+    ['wrong port', undefined, `https://ghe.example.invalid:8443/forge${path}`, undefined],
+    ['wrong comment', `${mount}${path}#issuecomment-24`, undefined, undefined],
+    ['explicit root wins', undefined, mount + path, 'https://ui.example.invalid'],
+  ] as const)('rejects %s before mutation', async (_label, commentWeb, parentWeb, explicit) => {
+    const { client, mock } = setup(commentWeb, parentWeb, explicit);
+    await expect(client[`delete${kind}Comment`](params)).rejects.toMatchObject({
+      code: 'PROVIDER_ERROR',
+    });
+    expect(mock.calls.map((c) => [c.method, c.url])).toEqual(
+      commentWeb
+        ? [['GET', detail]]
+        : [
+            ['GET', detail],
+            ['GET', parent],
+          ],
+    );
+  });
+});
+
 describe.each(['gitee', 'atomgit'] as const)('%s sparse comment detail', (provider) => {
   const api = provider === 'gitee' ? 'https://gitee.com/api/v5' : 'https://api.atomgit.com/api/v5';
   const path = '/pulls/11/comments';

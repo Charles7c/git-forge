@@ -159,26 +159,30 @@ describe.each(['github', 'gitee', 'atomgit'] as const)('%s resource tools', (pro
   });
 });
 
-it('passes the optional native parent hint over MCP without changing the write endpoint', async () => {
-  const comment = { id: 42, body: 'hello', created_at: '2026-01-01T00:00:00Z' };
-  const h = await connect(fullConfig(), [
-    { match: '/pulls/comments/42', method: 'GET', responses: [{ body: comment }] },
-    {
-      match: '/pulls/7/comments',
-      responses: [{ body: [{ ...comment, comment_type: 'pr_comment' }] }],
-    },
-    { match: '/pulls/comments/42', method: 'DELETE', responses: [{ body: {} }] },
-  ]);
-  try {
-    const result = await h.client.callTool({
-      name: 'git_delete_pull_request_comment',
-      arguments: { provider: 'atomgit', owner: 'o', repo: 'r', commentId: 42, pullNumber: 7 },
-    });
-    expect(isErrorResult(result), resultText(result)).toBe(false);
-    expect(resultJson(result)).toEqual({ deleted: true });
-    expect(h.mock.calls.map((c) => c.method)).toEqual(['GET', 'GET', 'DELETE']);
-    expect(new URL(h.mock.calls[1]!.url).searchParams.get('comment_type')).toBe('pr_comment');
-  } finally {
-    await h.close();
-  }
-});
+it.each([false, true])(
+  'passes the optional native parent hint over MCP without changing the write endpoint (nested=%s)',
+  async (nested) => {
+    const comment = { id: 42, body: 'hello', created_at: '2026-01-01T00:00:00Z' };
+    const member = { ...comment, comment_type: 'pr_comment' };
+    const h = await connect(fullConfig(), [
+      { match: '/pulls/comments/42', method: 'GET', responses: [{ body: comment }] },
+      {
+        match: '/pulls/7/comments',
+        responses: [{ body: nested ? [{ ...member, id: 41, reply: [member] }] : [member] }],
+      },
+      { match: '/pulls/comments/42', method: 'DELETE', responses: [{ body: {} }] },
+    ]);
+    try {
+      const result = await h.client.callTool({
+        name: 'git_delete_pull_request_comment',
+        arguments: { provider: 'atomgit', owner: 'o', repo: 'r', commentId: 42, pullNumber: 7 },
+      });
+      expect(isErrorResult(result), resultText(result)).toBe(false);
+      expect(resultJson(result)).toEqual({ deleted: true });
+      expect(h.mock.calls.map((c) => c.method)).toEqual(['GET', 'GET', 'DELETE']);
+      expect(new URL(h.mock.calls[1]!.url).searchParams.get('comment_type')).toBe('pr_comment');
+    } finally {
+      await h.close();
+    }
+  },
+);

@@ -68,4 +68,6 @@ export async function closeWithLabels(git: GitClient, number: number, targetName
 
 **错误与并发。** 不支持的平台意图（如 AtomGit `progressing`、Gitee 关闭原因、原生 CSV 空集或含逗号标签）拒绝整次更新；非法输入（如 `rejected`、不带 `closed` 的关闭原因）为 `INVALID_ARGUMENT`。Hub 应以成功返回的 `number/state/native_state/state_reason/labels` 为准；`issue_state` 只在原始回执含该字符串时提供，不能证明 Issue 已关闭。GitHub 不保证已关闭工单能直接换原因；绝不自动重开再关闭。Gitee、AtomGit 不承诺空串清空或非空 CSV 必然全量替换，实际集合不符即 `PROVIDER_ERROR`。未传 `labels` 不发送该字段，不读取并覆写原标签。AtomGit 为满足必填 `title` 的读后写不是原子操作。如 PATCH 后确认失败，远端状态可能已变更：刷新工单核对，不要盲目重试。
 
-These contracts are verified with offline transports, not by modifying hosted Issues. / 验证使用离线回执，不操作线上工单。
+**Hub transport 接入。** 对目标 API 放行 SDK 所需的有限只读请求：工单或评论的身份预检、严格分页的标签目录，以及空回执后的同目标读回。严格分页保留已见总页数或 Link 页码的下界；后续短页、空页或消失的响应头不能提前结束。Gitee 的 Issue PATCH 正文是 `application/x-www-form-urlencoded`，不是 JSON。公共 AtomGit 的 `https://atomgit.com` 与 `https://gitcode.com` 均可返回 `/owner/repo/issues/{原编号}` 或 `/owner/repo/-/issues/{原编号}`；这些仅是网页证据，不是请求地址，自建实例也不会因此信任公共别名。
+
+SDK 在进入异步流程前固定评论写入参数；同一参数对象并发复用时，预检、写入和读回仍对应各自的原始目标。Hub 升级 SDK 时应以实际安装版本复跑并发编辑/删除、`00205` 网页回执、跨页目录及 Gitee 表单的 transport 回归。上述行为已在 git-forge 的离线 transport 上验证，尚未在 Hub 验证，未操作线上工单。

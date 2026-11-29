@@ -62,8 +62,12 @@ export function issueForUpdate(
     if (entity === 'repo') {
       if (path !== '') reject();
     } else {
-      if (!path?.startsWith('issues/')) reject();
-      const num = path.slice('issues/'.length);
+      const prefix =
+        provider === 'atomgit' && view === 'web' && path?.startsWith('-/issues/')
+          ? '-/issues/'
+          : 'issues/';
+      if (!path?.startsWith(prefix)) reject();
+      const num = path.slice(prefix.length);
       if (
         provider === 'github'
           ? !sameNumber(provider, num, p.number)

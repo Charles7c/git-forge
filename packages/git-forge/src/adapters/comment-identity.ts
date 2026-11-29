@@ -1,5 +1,5 @@
 import type { HttpRequestSpec, HttpResponse } from '../core/http.js';
-import { collectPages, MAX_PAGES_LIMIT } from '../core/paginate.js';
+import { collectEvidencePages, MAX_PAGES_LIMIT } from '../core/paginate.js';
 import type { GetPullRequestCommentParams, ListCommentsParams } from '../core/types.js';
 import { commentParent, githubParentMatches } from './comment-links.js';
 import type { AdapterCtx } from './types.js';
@@ -90,33 +90,34 @@ function classify(row: Row, provider: string): 'ordinary' | 'other' | 'unknown' 
   return !present(row.comment_type) ? 'unknown' : 'other';
 }
 
-/** A diff reply can appear as a root in the ordinary view. Inspect all descendants before
- * pagination deduplication; rejecting malformed trees is safer than losing exclusion evidence. */
-function collectReviewIds(
+interface CommentEntry {
+  id: number;
+  kind: ReturnType<typeof classify>;
+  row: Row;
+  response: HttpResponse;
+}
+
+type ReplyParents = Map<number, { id: number; response: HttpResponse }>;
+
+/** A review reply can reappear as a flat root with additional children on another page.
+ * Resolve the complete parent chains before admitting any AtomGit descendants. */
+function excludeReviewBranches(
   ctx: AdapterCtx,
-  p: ListCommentsParams,
-  row: Row,
-  review: boolean,
-  response: HttpResponse,
+  parents: ReplyParents,
   excluded: Set<number>,
 ): void {
-  const stack = [{ node: row, review }];
-  while (stack.length) {
-    const current = stack.pop()!;
-    const id = positiveId(current.node.id);
-    if (id === undefined)
-      throw ctx.http.invalidResponse(response, 'Invalid nested comment identity');
-    if (current.review) excluded.add(id);
-    const parent = commentParent(ctx, { ...p, commentId: id }, 'pulls', current.node, response);
-    if (parent !== undefined && parent !== positiveId(p.number))
-      throw ctx.http.invalidResponse(response, 'PR comment list returned a different parent');
-    const replies = current.node.reply;
-    if (replies === undefined) continue;
-    if (!Array.isArray(replies)) throw ctx.http.invalidResponse(response, 'Invalid PR reply list');
-    for (const reply of replies) {
-      const node = objectRow(reply);
-      if (!node) throw ctx.http.invalidResponse(response, 'Invalid PR reply');
-      stack.push({ node, review: current.review || classify(node, ctx.http.provider) === 'other' });
+  const checked = new Set<number>();
+  for (const [child, edge] of parents) {
+    const chain = new Set<number>();
+    let id: number | undefined = child;
+    while (id !== undefined && !checked.has(id) && !excluded.has(id)) {
+      if (chain.has(id)) throw ctx.http.invalidResponse(edge.response, 'Cyclic PR reply identity');
+      chain.add(id);
+      id = parents.get(id)?.id;
+    }
+    for (const member of chain) {
+      if (id !== undefined && excluded.has(id)) excluded.add(member);
+      checked.add(member);
     }
   }
 }
@@ -128,8 +129,49 @@ async function nativeCommentPages(
   filter: 'pr_comment' | 'diff_comment',
   strict: boolean,
 ) {
+  const atomgit = ctx.http.provider === 'atomgit';
+  const entries = new Map<string, CommentEntry>();
   const excluded = new Set<number>();
-  const rows = await collectPages(
+  const parents: ReplyParents = new Map();
+  let needsProof = false;
+
+  function inspect(root: unknown, response: HttpResponse): void {
+    const stack: { raw: unknown; parent?: number; review: boolean }[] = [
+      { raw: root, review: filter === 'diff_comment' },
+    ];
+    while (stack.length) {
+      const current = stack.pop()!;
+      const row = objectRow(current.raw);
+      const id = positiveId(row?.id);
+      if (!row || id === undefined)
+        throw ctx.http.invalidResponse(response, 'Invalid PR comment identity');
+      const pull = commentParent(ctx, { ...p, commentId: id }, 'pulls', row, response);
+      if (pull !== undefined && pull !== positiveId(p.number))
+        throw ctx.http.invalidResponse(response, 'PR comment list returned a different parent');
+      const kind = classify(row, ctx.http.provider);
+      const review = current.review || kind === 'other';
+      if (review) excluded.add(id);
+      if (atomgit && current.parent !== undefined) {
+        const prior = parents.get(id);
+        if (prior && prior.id !== current.parent)
+          throw ctx.http.invalidResponse(response, 'Conflicting PR reply parents');
+        parents.set(id, { id: current.parent, response });
+        needsProof = true;
+      }
+      if (current.parent === undefined || (atomgit && !review)) {
+        const key = `${id}:${kind}`;
+        if (!entries.has(key)) entries.set(key, { id, kind, row, response });
+        if (kind === 'unknown') needsProof = true;
+      }
+      if (row.reply === undefined) continue;
+      if (!Array.isArray(row.reply))
+        throw ctx.http.invalidResponse(response, 'Invalid PR reply list');
+      for (let i = row.reply.length - 1; i >= 0; i--)
+        stack.push({ raw: row.reply[i], parent: id, review });
+    }
+  }
+
+  await collectEvidencePages(
     ctx.http,
     {
       method: 'GET',
@@ -144,26 +186,16 @@ async function nativeCommentPages(
         requireCompleted(ctx.http, response);
         if (!Array.isArray(raw))
           throw ctx.http.invalidResponse(response, 'Expected a filtered PR comment list');
-        return raw.map((value: unknown) => {
-          const row = objectRow(value);
-          const id = positiveId(row?.id);
-          if (!row || id === undefined)
-            throw ctx.http.invalidResponse(response, 'Invalid PR comment list identity');
-          collectReviewIds(
-            ctx,
-            p,
-            row,
-            filter === 'diff_comment' || classify(row, ctx.http.provider) === 'other',
-            response,
-            excluded,
-          );
-          return { id, kind: classify(row, ctx.http.provider), row, response };
-        });
+        // Page size counts roots on the wire, not the number of replies we emit.
+        for (const root of raw) inspect(root, response);
+        return raw as Row[];
       },
-      keyOf: (entry) => `${entry.id}:${entry.kind}`,
+      keyOf: (row) => String(row.id),
     },
+    !strict && atomgit ? () => needsProof : undefined,
   );
-  return { rows, excluded };
+  excludeReviewBranches(ctx, parents, excluded);
+  return { rows: [...entries.values()], excluded };
 }
 
 /** Typed native rows are authoritative. A sparse row needs positive membership in the ordinary
