@@ -14,7 +14,7 @@ pnpm build
 pnpm test:e2e
 ```
 
-The last command runs local HTTP and stdio smoke tests without a token. For a published version, use `npm install @charles7c/git-forge@0.3.0` for the SDK or the `npx` example in [MCP client setup](#mcp-client-setup) for the server.
+The last command runs local HTTP and stdio smoke tests without a token. To install or upgrade the SDK from npm, run `npm install @charles7c/git-forge@latest`. For the MCP server, use the `npx` example in [MCP client setup](#mcp-client-setup); no separate SDK install is needed.
 
 For an unpublished checkout or an offline install, create an empty directory for archives and replace `/path/to/archives` with its absolute path. From the checkout:
 
@@ -122,7 +122,7 @@ For Issue state transitions, GitHub close reasons and verified same-PATCH label 
 
 ## MCP client setup
 
-The commands below pin `0.3.0` so a client keeps starting the version you chose rather than whatever `latest` resolves to. Use `npx` from Node 20 or newer. `--yes` skips the install prompt so a GUI client can start the server unattended. Both examples start it in read-only mode.
+The examples use npm’s `latest` tag, so the configuration does not need editing after each release. Restart the MCP server to pick up a new release, or replace `latest` with an exact version for reproducible launches. Use `npx` from Node 20 or newer. `--yes` skips the install prompt; both examples start in read-only mode.
 
 **Magpie** (Library → MCP Servers → Add Server) and **Cursor** (user `~/.cursor/mcp.json` or project `.cursor/mcp.json`) use `mcpServers`. For **Claude Desktop** (Settings → Developer → Edit Config, `claude_desktop_config.json`), use the same entry without `type`; `command` selects stdio.
 
@@ -132,7 +132,7 @@ The commands below pin `0.3.0` so a client keeps starting the version you chose 
     "git-forge": {
       "type": "stdio",
       "command": "npx",
-      "args": ["--yes", "@charles7c/git-forge-mcp@0.3.0"],
+      "args": ["--yes", "@charles7c/git-forge-mcp@latest"],
       "env": {
         "GITHUB_TOKEN": "",
         "GITEE_TOKEN": "",
@@ -153,7 +153,7 @@ The commands below pin `0.3.0` so a client keeps starting the version you chose 
       "git-forge": {
         "type": "stdio",
         "command": "npx",
-        "args": ["--yes", "@charles7c/git-forge-mcp@0.3.0"],
+        "args": ["--yes", "@charles7c/git-forge-mcp@latest"],
         "env": {
           "GITHUB_TOKEN": "",
           "GITEE_TOKEN": "",
@@ -172,7 +172,7 @@ Merge the entry into your settings and restart the server. Seeing 39 tools confi
 
 **If no tools appear**, check the startup command and stderr (stdout carries the MCP protocol):
 
-- If a Windows GUI cannot launch `npx` directly, use `"command": "cmd.exe"` and `"args": ["/d", "/c", "npx", "--yes", "@charles7c/git-forge-mcp@0.3.0"]`. If Node and npm are not on the client's `PATH`, use the absolute-path setup below.
+- If a Windows GUI cannot launch `npx` directly, use `"command": "cmd.exe"` and `"args": ["/d", "/c", "npx", "--yes", "@charles7c/git-forge-mcp@latest"]`. If Node and npm are not on the client's `PATH`, use the absolute-path setup below.
 - If Magpie reports exit `4294963238` (`ENOENT` on Windows), check the npm debug log. If it names a missing `_npx/.../package.json`, `npx` **did** launch, but its cached installation is incomplete. Keep the command and tokens unchanged; set `npm_config_cache` in this server's `env` to a new, empty, writable directory (absolute path), then reconnect to let `npx` install the package there. There is no need to clear the shared npm cache.
 - If your npm mirror has not synced the release, optionally add `"npm_config_registry": "https://registry.npmjs.org/"` to the server's `env` object.
 - For offline use, install the local tarballs as described above. Set `command` to the absolute Node path from `node -p "process.execPath"`. Run `node -p "require.resolve('@charles7c/git-forge-mcp/package.json')"` from that installation, replace the trailing `package.json` with `dist/index.js`, and use that absolute path as the only `args` entry.

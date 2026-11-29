@@ -2,7 +2,7 @@
 
 A local stdio MCP server exposing 39 Git tools for GitHub, Gitee and AtomGit. Node 20+ required.
 
-For Magpie or Cursor, add this entry to your MCP client configuration:
+For Magpie or Cursor, add the entry below. `npx` requests the release tagged `latest` on npm and installs its SDK dependency. Restart the server to pick up a new release; replace `latest` with an exact version if you need reproducible launches.
 
 ```json
 {
@@ -10,7 +10,7 @@ For Magpie or Cursor, add this entry to your MCP client configuration:
     "git-forge": {
       "type": "stdio",
       "command": "npx",
-      "args": ["--yes", "@charles7c/git-forge-mcp@0.3.0"],
+      "args": ["--yes", "@charles7c/git-forge-mcp@latest"],
       "env": {
         "GITHUB_TOKEN": "",
         "GITEE_TOKEN": "",
@@ -45,7 +45,7 @@ After initializing a session, send this read-only request. Replace the fictional
 
 On success, parse `result.content[0].text` as a label object. Gitee uses task labels, not `project_labels`. On AtomGit, lookup by name needs a complete, valid label list: `PAGINATION_LIMIT` or `PROVIDER_ERROR` does not mean the label is absent.
 
-Version 0.3.0 pairs with `@charles7c/git-forge@0.3.0`. Use `git_update_label` to change a repository label and `git_delete_label` to remove its definition, not to detach it from one issue. To rename, pass the current `name` and a `newName`; use the new name for later calls. The SDK rejects label updates containing `description` on Gitee and AtomGit before sending them. `git_ensure_label` leaves an existing label unchanged; it needs `color` only to create one. It is a write tool even if the label already exists.
+Use `git_update_label` to change a repository label and `git_delete_label` to remove its definition, not to detach it from one issue. To rename, pass the current `name` and a `newName`; use the new name for later calls. The SDK rejects label updates containing `description` on Gitee and AtomGit before sending them. `git_ensure_label` leaves an existing label unchanged; it needs `color` only to create one. It is a write tool even if the label already exists.
 
 Use `git_update_pull_request` to edit a PR without merging it. For AtomGit, pass `title` or `body`, not `state`: AtomGit documents a string field but not its transition values, so the SDK rejects a patch containing `state` before sending it.
 

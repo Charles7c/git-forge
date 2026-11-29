@@ -2,7 +2,7 @@
 
 TypeScript SDK for GitHub, Gitee and AtomGit. Version `0.3.0` adds repository label management, pull request updates and single-comment operations. The companion MCP server exposes 39 tools. The SDK requires Node 20+ and ships ESM and CommonJS with type declarations and no third-party runtime dependencies.
 
-To install this version from npm, run `npm install @charles7c/git-forge@0.3.0`. For an offline installation, build the source and install the local SDK tarball (`pnpm --dir packages/git-forge pack`).
+To install or upgrade to the release tagged `latest` on npm, run `npm install @charles7c/git-forge@latest`. Commit your project's lockfile to reproduce that installation. For an offline installation, build the source and install the local SDK tarball (`pnpm --dir packages/git-forge pack`).
 
 ```js
 import { GitClient } from '@charles7c/git-forge';

@@ -14,7 +14,7 @@ pnpm build
 pnpm test:e2e
 ```
 
-最后一条命令运行本地 HTTP 与 stdio 测试，不需要令牌。使用已发布的版本时，SDK 用 `npm install @charles7c/git-forge@0.3.0` 安装，MCP 服务用[客户端接入](#mcp-客户端接入)中的 `npx` 示例启动。
+最后一条命令运行本地 HTTP 与 stdio 测试，不需要令牌。要从 npm 安装或升级 SDK，运行 `npm install @charles7c/git-forge@latest`。只用 MCP 服务时，按[客户端接入](#mcp-客户端接入)中的 `npx` 示例启动即可，不必单独安装 SDK。
 
 使用未发布的源码或离线安装时，先建一个空目录存放归档，将 `/path/to/archives` 替换为它的绝对路径，然后在源码根目录执行：
 
@@ -122,7 +122,7 @@ console.log(label.name, label.color);
 
 ## MCP 客户端接入
 
-下面的命令钉住 `0.3.0`，以便客户端始终启动你选定的版本，而不是 `latest` 解析到的任意版本。用 Node 20 或更高版本附带的 `npx` 启动。`--yes` 用于跳过安装确认，避免 GUI 客户端启动时等待输入。以下配置均开启只读模式。
+以下示例使用 npm 的 `latest` 标签，发新版本后无需修改配置，重启 MCP 服务即可使用新版。若要每次启动同一版本，把 `latest` 换成确切版本号。使用 Node 20 或更高版本附带的 `npx`；`--yes` 跳过安装确认，两个示例均以只读模式启动。
 
 **Magpie**（资源库 → MCP 服务器 → 添加服务器）和 **Cursor**（用户 `~/.cursor/mcp.json` 或项目 `.cursor/mcp.json`）使用 `mcpServers`。**Claude Desktop**（Settings → Developer → Edit Config，即 `claude_desktop_config.json`）可沿用同一配置，省略 `type`，由 `command` 指定 stdio 启动方式。
 
@@ -132,7 +132,7 @@ console.log(label.name, label.color);
     "git-forge": {
       "type": "stdio",
       "command": "npx",
-      "args": ["--yes", "@charles7c/git-forge-mcp@0.3.0"],
+      "args": ["--yes", "@charles7c/git-forge-mcp@latest"],
       "env": {
         "GITHUB_TOKEN": "",
         "GITEE_TOKEN": "",
@@ -153,7 +153,7 @@ console.log(label.name, label.color);
       "git-forge": {
         "type": "stdio",
         "command": "npx",
-        "args": ["--yes", "@charles7c/git-forge-mcp@0.3.0"],
+        "args": ["--yes", "@charles7c/git-forge-mcp@latest"],
         "env": {
           "GITHUB_TOKEN": "",
           "GITEE_TOKEN": "",
@@ -172,7 +172,7 @@ console.log(label.name, label.color);
 
 **如果没有列出工具**，先检查启动命令和 stderr（stdout 仅承载 MCP 协议）：
 
-- 如果 Windows GUI 不能直接启动 `npx`，改用 `"command": "cmd.exe"` 和 `"args": ["/d", "/c", "npx", "--yes", "@charles7c/git-forge-mcp@0.3.0"]`。如果客户端的 `PATH` 中没有 Node 和 npm，使用下方的绝对路径方式。
+- 如果 Windows GUI 不能直接启动 `npx`，改用 `"command": "cmd.exe"` 和 `"args": ["/d", "/c", "npx", "--yes", "@charles7c/git-forge-mcp@latest"]`。如果客户端的 `PATH` 中没有 Node 和 npm，使用下方的绝对路径方式。
 - 如果 Magpie 显示「已退出 (4294963238)」（Windows 上的 `ENOENT`），请看 npm 调试日志。若缺少的是 `_npx/.../package.json`，说明 `npx` **已经启动**，但缓存中的安装不完整。保留原命令和令牌，在该服务的 `env` 中将 `npm_config_cache` 设为一个新的、可写的空目录（绝对路径），重新连接，让 `npx` 在那里安装。无需清空共享的 npm 缓存。
 - 如果 npm 镜像尚未同步该版本，可在服务的 `env` 中添加 `"npm_config_registry": "https://registry.npmjs.org/"`。
 - 离线使用时，按上文安装本地归档。在安装目录运行 `node -p "process.execPath"`，用得到的 Node 绝对路径作为 `command`；再运行 `node -p "require.resolve('@charles7c/git-forge-mcp/package.json')"`，将结果末尾的 `package.json` 换成 `dist/index.js`，以这个绝对路径作为 `args` 的唯一一项。
