@@ -14,20 +14,19 @@ export function repoTail(
   p: RepoRef,
   link: unknown,
   view: 'api' | 'web',
-  atomIssueAliases = false,
+  issueEvidence = false,
 ): string | undefined {
   if (typeof link !== 'string') return undefined;
-  const api = new URL(ctx.http.baseUrl),
-    web = ctx.webBaseUrl.replace(/\/$/, '');
+  const api = new URL(ctx.http.baseUrl);
   const apiPath = api.pathname.replace(/\/$/, '');
-  const prefixes = view === 'api' ? [`${api.origin}${apiPath}/repos/`] : [`${web}/`];
-  if (atomIssueAliases && ctx.http.provider === 'atomgit') {
-    // Official issue examples use the API origin for web permalinks; historic self URLs use the web origin for /api/v5.
-    prefixes.push(
-      view === 'api'
-        ? `${new URL(web).origin}${apiPath}/repos/`
-        : `${api.origin}${new URL(web).pathname.replace(/\/$/, '')}/`,
-    );
+  const webBases = (issueEvidence && ctx.issueWebBases) || [ctx.webBaseUrl];
+  const prefixes =
+    view === 'api'
+      ? [`${api.origin}${apiPath}/repos/`]
+      : webBases.map((base) => `${base.replace(/\/$/, '')}/`);
+  if (issueEvidence && view === 'api' && ctx.http.provider === 'atomgit') {
+    // Historic AtomGit self URLs use the web origin for /api/v5, never the reverse for an explicit UI override.
+    for (const web of webBases) prefixes.push(`${new URL(web).origin}${apiPath}/repos/`);
   }
   for (const prefix of prefixes) {
     if (!link.startsWith(prefix)) continue;

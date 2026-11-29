@@ -170,6 +170,28 @@ const DEFAULT_ENDPOINTS: Readonly<Record<Provider, { api: string; web: string }>
   atomgit: { api: 'https://api.atomgit.com/api/v5', web: 'https://atomgit.com' },
 };
 
+/** Resolve Issue identity evidence once from configuration; never learn an origin from a response. */
+function issueWebBases(
+  provider: Provider,
+  apiBase: string,
+  explicitWeb?: string,
+): readonly string[] {
+  if (explicitWeb !== undefined) return [trimSlash(explicitWeb)];
+  const defaults = DEFAULT_ENDPOINTS[provider];
+  const api = new URL(apiBase),
+    publicApi = new URL(defaults.api);
+  const path = trimSlash(api.pathname);
+  if (api.origin === publicApi.origin && path === trimSlash(publicApi.pathname)) {
+    // AtomGit's documented public Issue examples also use its API origin for web permalinks.
+    return provider === 'atomgit' ? [defaults.web, api.origin] : [defaults.web];
+  }
+  const suffix = provider === 'github' ? '/api/v3' : '/api/v5';
+  if (path.endsWith(suffix)) return [api.origin + path.slice(0, -suffix.length)];
+  // A nonstandard proxy path does not establish a web mount. Preserve the legacy provider
+  // defaults, including AtomGit’s API-origin permalink for endpoints that return it.
+  return provider === 'atomgit' ? [defaults.web, api.origin] : [defaults.web];
+}
+
 /** Environment variable that supplies each provider's token. */
 const TOKEN_ENV_VARS: Readonly<Record<Provider, string>> = {
   github: 'GITHUB_TOKEN',
@@ -1151,6 +1173,7 @@ export class GitClient {
         caps: adapter.capabilities,
         paramCaps: adapter.paramCapabilities,
         webBaseUrl,
+        issueWebBases: issueWebBases(provider, baseUrl, credentials.webBaseUrl),
       },
     };
   }

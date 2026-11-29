@@ -58,7 +58,7 @@ export function issueForUpdate(
       link.endsWith('.git') &&
       path !== ''
     )
-      path = repoTail(ctx, p, link.slice(0, -4), view);
+      path = repoTail(ctx, p, link.slice(0, -4), view, true);
     if (entity === 'repo') {
       if (path !== '') reject();
     } else {
