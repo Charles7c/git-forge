@@ -32,6 +32,10 @@ export function registerLabelTools(server: McpServer, ctx: ToolContext): void {
       inputSchema: {
         ...repoSchemas,
         maxPages: maxPagesSchema,
+        requireComplete: z
+          .boolean()
+          .optional()
+          .describe('Reject budget-truncated or malformed catalogs.'),
       },
     },
     (args) =>
@@ -41,6 +45,7 @@ export function registerLabelTools(server: McpServer, ctx: ToolContext): void {
           owner: args.owner,
           repo: args.repo,
           maxPages: args.maxPages,
+          requireComplete: args.requireComplete,
         }),
       ),
   );

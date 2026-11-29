@@ -1,3 +1,5 @@
+import { collectPages } from '../core/paginate.js';
+import type { ListLabelsParams } from '../core/types.js';
 import { normalizeLabelColor } from '../core/validate.js';
 import { objectRow, requireCompleted } from './write-confirmation.js';
 import type { GetLabelParams, UpdateLabelParams } from '../core/types.js';
@@ -33,6 +35,8 @@ export function selectLabelRows(
   if (requireComplete !== true) {
     return Array.isArray(raw) ? raw : [];
   }
+  if (response.status !== 200)
+    throw http.invalidResponse(response, 'Expected a completed repository label page (200)');
   if (!Array.isArray(raw)) {
     throw http.invalidResponse(response, 'The provider label list response must be an array.');
   }
@@ -42,6 +46,34 @@ export function selectLabelRows(
     }
   }
   return raw;
+}
+
+/** Reuse the same paging and strict page validation for catalog display and Issue assignment. */
+export function catalogRows(
+  http: HttpClient,
+  params: ListLabelsParams,
+  headers?: HttpRequestSpec['headers'],
+  inspect?: (row: unknown, response: HttpResponse) => void,
+): Promise<unknown[]> {
+  return collectPages(
+    http,
+    {
+      method: 'GET',
+      path: '/repos/{owner}/{repo}/labels',
+      pathParams: { owner: params.owner, repo: params.repo },
+      headers,
+    },
+    {
+      maxPages: params.maxPages,
+      requireComplete: params.requireComplete,
+      selectItems: (_raw, { response }) => {
+        const rows = selectLabelRows(http, response, params.requireComplete);
+        if (inspect) for (const row of rows) inspect(row, response);
+        return rows;
+      },
+      keyOf: labelKeyOf(),
+    },
+  );
 }
 
 /** Address a task label in the repository catalog, never an issue attachment or project label. */

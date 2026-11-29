@@ -112,7 +112,7 @@ import type {
   Release,
   Repository,
   Stargazer,
-  UpdateIssueParams,
+  UpdateIssueInput,
 } from './core/types.js';
 import type { AdapterCtx, ProviderAdapter } from './adapters/types.js';
 
@@ -262,12 +262,36 @@ function validateCreateIssue(params: CreateIssueParams): void {
   assertStringArray('labels', params.labels);
 }
 
-function validateUpdateIssue(params: UpdateIssueParams): void {
+function validateUpdateIssue(params: UpdateIssueInput): void {
   assertRepoRef(params);
   assertNativeId('number', params.number);
   assertOptionalNonEmpty('title', params.title);
   assertOptionalString('body', params.body);
-  assertOptionalOneOf('state', params.state, ['open', 'closed']);
+  assertOptionalOneOf('state', params.state, ['open', 'closed', 'progressing']);
+  assertOptionalOneOf('state_reason', params.state_reason, ['completed', 'not_planned']);
+  if (params.state_reason !== undefined && params.state !== 'closed')
+    throw invalidArgumentError('Specify state: closed together with state_reason');
+  for (const k of Object.keys(params))
+    if (
+      ![
+        'provider',
+        'owner',
+        'repo',
+        'number',
+        'title',
+        'body',
+        'labels',
+        'state',
+        'state_reason',
+        'milestone',
+      ].includes(k)
+    )
+      throw invalidArgumentError('Unknown or read-only Issue update field');
+  if (
+    typeof params.number === 'number' &&
+    (!Number.isSafeInteger(params.number) || params.number <= 0)
+  )
+    throw invalidArgumentError('Expected a positive safe numeric issue number');
   assertOptionalPositiveInt('milestone', params.milestone);
   assertStringArray('labels', params.labels);
 }
@@ -532,9 +556,18 @@ export class GitClient {
   }
 
   /** Updates an issue, leaving omitted fields untouched. */
-  updateIssue(params: ProviderParams<UpdateIssueParams>): Promise<Issue> {
-    return this.dispatch('updateIssue', 'issues.update', params, validateUpdateIssue, (p, ctx) =>
-      ctx.adapter.updateIssue(ctx.ctx, p),
+  updateIssue(params: UpdateIssueInput): Promise<Issue> {
+    return this.dispatch(
+      'updateIssue',
+      'issues.update',
+      params,
+      validateUpdateIssue,
+      (p, ctx) => ctx.adapter.updateIssue(ctx.ctx, { ...p, labels: p.labels?.slice() }),
+      (p, ctx) => {
+        if (p.state === 'progressing') this.assertParamCapability(ctx, 'issues.update.progressing');
+        if (p.state_reason !== undefined)
+          this.assertParamCapability(ctx, 'issues.update.stateReason');
+      },
     );
   }
 

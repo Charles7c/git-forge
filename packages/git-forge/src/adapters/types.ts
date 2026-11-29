@@ -64,7 +64,7 @@ import type {
   Release,
   Repository,
   Stargazer,
-  UpdateIssueParams,
+  UpdateIssueInput,
 } from '../core/types.js';
 
 export type {
@@ -117,7 +117,7 @@ export interface IssueDomain {
   listIssues(ctx: AdapterCtx, params: WithProvider<ListIssuesParams>): Promise<Issue[]>;
   getIssue(ctx: AdapterCtx, params: WithProvider<GetIssueParams>): Promise<Issue>;
   createIssue(ctx: AdapterCtx, params: WithProvider<CreateIssueParams>): Promise<Issue>;
-  updateIssue(ctx: AdapterCtx, params: WithProvider<UpdateIssueParams>): Promise<Issue>;
+  updateIssue(ctx: AdapterCtx, params: UpdateIssueInput): Promise<Issue>;
   getIssueComment(ctx: AdapterCtx, params: WithProvider<GetCommentParams>): Promise<Comment>;
   updateIssueComment(ctx: AdapterCtx, params: WithProvider<UpdateCommentParams>): Promise<Comment>;
   deleteIssueComment(ctx: AdapterCtx, params: WithProvider<DeleteCommentParams>): Promise<void>;

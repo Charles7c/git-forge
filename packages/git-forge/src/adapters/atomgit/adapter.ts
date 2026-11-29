@@ -15,8 +15,10 @@ import { requireCompleted, requirePullEdits } from '../write-confirmation.js';
 import { deleteResource } from '../delete-resource.js';
 import { pullConversationRows } from '../comment-identity.js';
 import { commentResource } from '../comment-resource.js';
+import { issueLabelPayload } from '../issue-labels.js';
+import { confirmIssueUpdate, issueForUpdate } from '../issue-update.js';
 import { selectIssueRows } from '../issues.js';
-import { labelKeyOf, namedLabelPath, requireLabel, selectLabelRows } from '../labels.js';
+import { catalogRows, namedLabelPath, requireLabel } from '../labels.js';
 import { sortEventsOldestFirst } from '../events.js';
 import { collectPullRequests, pullFromResponse, requirePullNumber } from '../pulls.js';
 import { confirmedSha, contentsBase64 } from '../../core/file-write.js';
@@ -106,7 +108,7 @@ import type {
   Release,
   Repository,
   Stargazer,
-  UpdateIssueParams,
+  UpdateIssueInput,
 } from '../../core/types.js';
 
 /** Base path segment repeated by nearly every endpoint. */
@@ -216,28 +218,49 @@ class AtomGitAdapter
    * omits `title` costs one extra read to fill it in. That is the documented
    * trade-off: sending the update without a title is a 422.
    */
-  async updateIssue(ctx: AdapterCtx, params: WithProvider<UpdateIssueParams>): Promise<Issue> {
-    const title =
-      params.title ?? (await this.getIssue(ctx, { ...params, number: params.number })).title;
-
+  async updateIssue(ctx: AdapterCtx, params: UpdateIssueInput): Promise<Issue> {
+    const labels = await issueLabelPayload(ctx.http, params);
+    const read = () =>
+      ctx.http.request({
+        method: 'GET',
+        path: `${REPO_PATH}/issues/{number}`,
+        pathParams: { owner: params.owner, repo: params.repo, number: String(params.number) },
+      });
+    const title = params.title ?? issueForUpdate(ctx.http, await read(), params.number).title;
     const body: Record<string, unknown> = {
       repo: params.repo,
       title,
       body: params.body,
-      labels: joinLabels(params.labels),
+      labels,
       milestone: params.milestone,
     };
     if (params.state !== undefined) {
+      if (params.state === 'progressing')
+        throw unsupportedCapabilityError('atomgit', 'issues.update.progressing');
       body.state = toAtomGitState(params.state);
     }
 
     const response = await ctx.http.request<unknown>({
       method: 'PATCH',
+      allowEmptyOk: true,
       path: '/repos/{owner}/issues/{number}',
       pathParams: { owner: params.owner, number: String(params.number) },
       body,
     });
-    return mapIssue(params.owner, params.repo, response.json);
+    requireCompleted(ctx.http, response);
+    const ack = response.json;
+    const empty =
+      ack === undefined ||
+      (ack !== null &&
+        typeof ack === 'object' &&
+        !Array.isArray(ack) &&
+        Object.keys(ack).length === 0);
+    const fact = empty ? await read() : response;
+    return mapIssue(
+      params.owner,
+      params.repo,
+      confirmIssueUpdate(ctx.http, fact, { ...params, title }),
+    );
   }
 
   private readonly issueComment = commentResource('issues', mapComment, {
@@ -708,28 +731,17 @@ class AtomGitAdapter
     params: WithProvider<ListLabelsParams>,
     edits?: UpdateLabelParams,
   ): Promise<Label[]> {
-    const entries = await collectPages<unknown>(
+    const entries = await catalogRows(
       ctx.http,
-      {
-        method: 'GET',
-        path: `${REPO_PATH}/labels`,
-        pathParams: repoParams(params.owner, params.repo),
-      },
-      {
-        maxPages: params.maxPages,
-        requireComplete: params.requireComplete,
-        selectItems: (_raw, { response }) => {
-          const rows = selectLabelRows(ctx.http, response, params.requireComplete);
-          if (edits)
-            for (const raw of rows) {
-              const name = edits.newName ?? edits.name;
-              if (asRecord(raw).name === name)
-                requireLabel(ctx.http, { ...response, json: raw }, name, edits);
-            }
-          return rows;
-        },
-        keyOf: labelKeyOf(),
-      },
+      params,
+      undefined,
+      edits
+        ? (raw, response) => {
+            const name = edits.newName ?? edits.name;
+            if (asRecord(raw).name === name)
+              requireLabel(ctx.http, { ...response, json: raw }, name, edits);
+          }
+        : undefined,
     );
     return entries.map((entry) => mapLabel(params.owner, params.repo, entry));
   }

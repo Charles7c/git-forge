@@ -323,25 +323,47 @@ const CALLS: Readonly<
  * otherwise shadow `GET /git/commits/{sha}`.
  */
 const githubRepo = `https://api.github.com/repos/${REPO.owner}/${REPO.repo}`;
+const githubWeb = `https://github.com/${REPO.owner}/${REPO.repo}`;
 const HAPPY_ROUTES = [
   {
-    match: '/comments/1',
-    responses: [jsonResponse({ ...COMMENT, issue_url: `${githubRepo}/issues/91` })],
+    match: `${githubRepo}/issues/comments/1`,
+    responses: [
+      jsonResponse({
+        ...COMMENT,
+        issue_url: `${githubRepo}/issues/91`,
+        html_url: `${githubWeb}/issues/91#issuecomment-1`,
+      }),
+    ],
   },
   {
-    match: '/comments/2',
+    match: `${githubRepo}/issues/comments/2`,
     responses: [
       jsonResponse({
         ...COMMENT,
         id: 2,
         issue_url: `${githubRepo}/issues/92`,
-        comment_type: 'pr_comment',
+        html_url: `${githubWeb}/pull/92#issuecomment-2`,
       }),
+    ],
+  },
+  { match: '/comments/1', responses: [jsonResponse({ ...COMMENT, html_url: undefined })] },
+  {
+    match: '/comments/2',
+    responses: [
+      jsonResponse({ ...COMMENT, id: 2, comment_type: 'pr_comment', html_url: undefined }),
     ],
   },
   {
     match: '/issues/91',
-    responses: [jsonResponse({ ...ISSUE, id: 191, number: 91, url: `${githubRepo}/issues/91` })],
+    responses: [
+      jsonResponse({
+        ...ISSUE,
+        id: 191,
+        number: 91,
+        url: `${githubRepo}/issues/91`,
+        html_url: `${githubWeb}/issues/91`,
+      }),
+    ],
   },
   {
     match: '/issues/92',
@@ -351,6 +373,7 @@ const HAPPY_ROUTES = [
         id: 192,
         number: 92,
         url: `${githubRepo}/issues/92`,
+        html_url: `${githubWeb}/pull/92`,
         pull_request: { url: `${githubRepo}/pulls/92` },
       }),
     ],
@@ -385,7 +408,7 @@ const HAPPY_ROUTES = [
   { match: /\/operate_logs/, responses: [jsonResponse([LABEL_EVENT])] },
   {
     match: /\/pulls\/\d+\/comments/,
-    responses: [jsonResponse([{ ...COMMENT, comment_type: 'pr_comment' }])],
+    responses: [jsonResponse([{ ...COMMENT, html_url: undefined, comment_type: 'pr_comment' }])],
   },
   { match: /\/issues\/\d+$/, responses: [jsonResponse(ISSUE)] },
   { match: /\/pulls\/\d+\/merge/, responses: [jsonResponse({ merged: true })] },

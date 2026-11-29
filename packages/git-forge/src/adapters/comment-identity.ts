@@ -1,6 +1,7 @@
 import type { HttpRequestSpec, HttpResponse } from '../core/http.js';
 import { collectPages, MAX_PAGES_LIMIT } from '../core/paginate.js';
-import type { GetPullRequestCommentParams, ListCommentsParams, RepoRef } from '../core/types.js';
+import type { GetPullRequestCommentParams, ListCommentsParams } from '../core/types.js';
+import { commentParent, githubParentMatches } from './comment-links.js';
 import type { AdapterCtx } from './types.js';
 import { objectRow, requireCompleted } from './write-confirmation.js';
 
@@ -17,24 +18,6 @@ export function positiveId(value: unknown): number | undefined {
   return typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? n : undefined;
 }
 
-function repoPrefix(ctx: AdapterCtx, p: RepoRef): string {
-  const api = new URL(ctx.http.baseUrl);
-  return `${api.origin}${api.pathname.replace(/\/$/, '')}/repos/${encodeURIComponent(p.owner)}/${encodeURIComponent(p.repo)}`;
-}
-
-/** Extract only a canonical same-repository number. Never follow an upstream URL. */
-function numberFromLink(value: unknown, prefix: string): number | undefined {
-  if (typeof value !== 'string' || !value.startsWith(prefix + '/')) return undefined;
-  const number = positiveId(value.slice(prefix.length + 1));
-  return number !== undefined && value === `${prefix}/${number}` ? number : undefined;
-}
-
-/** Accept the configured API link or this platform's canonical configured web PR link. */
-function nativeParentNumber(ctx: AdapterCtx, p: RepoRef, value: unknown): number | undefined {
-  const web = `${ctx.webBaseUrl}/${encodeURIComponent(p.owner)}/${encodeURIComponent(p.repo)}/${ctx.http.provider === 'gitee' ? 'pulls' : 'merge_requests'}`;
-  return numberFromLink(value, `${repoPrefix(ctx, p)}/pulls`) ?? numberFromLink(value, web);
-}
-
 /** The GitHub Issues API is authoritative for both issues and PRs. A 404 is not proof of either. */
 async function verifyGitHub(
   ctx: AdapterCtx,
@@ -44,13 +27,9 @@ async function verifyGitHub(
   response: HttpResponse,
   headers: HttpRequestSpec['headers'],
 ): Promise<void> {
-  const prefix = repoPrefix(ctx, p);
-  if (
-    classify(row, 'github') === 'other' ||
-    (row.url !== undefined && row.url !== `${prefix}/issues/comments/${p.commentId}`)
-  )
-    throw ctx.http.invalidResponse(response, 'Contradictory GitHub comment identity');
-  const n = numberFromLink(row.issue_url, `${prefix}/issues`);
+  if (classify(row, 'github') === 'other')
+    throw ctx.http.invalidResponse(response, 'Contradictory GitHub review metadata');
+  const n = commentParent(ctx, p, domain, row, response);
   if (n === undefined || (p.pullNumber !== undefined && n !== p.pullNumber))
     throw ctx.http.invalidResponse(
       response,
@@ -67,21 +46,12 @@ async function verifyGitHub(
   if (
     !issue ||
     positiveId(issue.number) !== n ||
-    issue.url !== row.issue_url ||
+    !githubParentMatches(ctx, p, issue, n, domain) ||
     positiveId(issue.id) === undefined ||
     typeof issue.title !== 'string' ||
     (issue.state !== 'open' && issue.state !== 'closed')
   )
     throw ctx.http.invalidResponse(parent, 'Invalid GitHub parent issue identity');
-  const isPull = 'pull_request' in issue;
-  if (
-    (isPull && numberFromLink(objectRow(issue.pull_request)?.url, `${prefix}/pulls`) !== n) ||
-    isPull !== (domain === 'pulls')
-  )
-    throw ctx.http.invalidResponse(
-      parent,
-      'Comment does not have the requested GitHub parent type',
-    );
 }
 
 /** Native line/file markers override a contradictory ordinary-comment discriminator. */
@@ -120,6 +90,37 @@ function classify(row: Row, provider: string): 'ordinary' | 'other' | 'unknown' 
   return !present(row.comment_type) ? 'unknown' : 'other';
 }
 
+/** A diff reply can appear as a root in the ordinary view. Inspect all descendants before
+ * pagination deduplication; rejecting malformed trees is safer than losing exclusion evidence. */
+function collectReviewIds(
+  ctx: AdapterCtx,
+  p: ListCommentsParams,
+  row: Row,
+  review: boolean,
+  response: HttpResponse,
+  excluded: Set<number>,
+): void {
+  const stack = [{ node: row, review }];
+  while (stack.length) {
+    const current = stack.pop()!;
+    const id = positiveId(current.node.id);
+    if (id === undefined)
+      throw ctx.http.invalidResponse(response, 'Invalid nested comment identity');
+    if (current.review) excluded.add(id);
+    const parent = commentParent(ctx, { ...p, commentId: id }, 'pulls', current.node, response);
+    if (parent !== undefined && parent !== positiveId(p.number))
+      throw ctx.http.invalidResponse(response, 'PR comment list returned a different parent');
+    const replies = current.node.reply;
+    if (replies === undefined) continue;
+    if (!Array.isArray(replies)) throw ctx.http.invalidResponse(response, 'Invalid PR reply list');
+    for (const reply of replies) {
+      const node = objectRow(reply);
+      if (!node) throw ctx.http.invalidResponse(response, 'Invalid PR reply');
+      stack.push({ node, review: current.review || classify(node, ctx.http.provider) === 'other' });
+    }
+  }
+}
+
 /** Preserve every raw row until pagination is complete. Filtering early can hide a later page. */
 async function nativeCommentPages(
   ctx: AdapterCtx,
@@ -127,7 +128,8 @@ async function nativeCommentPages(
   filter: 'pr_comment' | 'diff_comment',
   strict: boolean,
 ) {
-  return collectPages(
+  const excluded = new Set<number>();
+  const rows = await collectPages(
     ctx.http,
     {
       method: 'GET',
@@ -147,17 +149,21 @@ async function nativeCommentPages(
           const id = positiveId(row?.id);
           if (!row || id === undefined)
             throw ctx.http.invalidResponse(response, 'Invalid PR comment list identity');
-          if (
-            present(row.pull_request_url) &&
-            nativeParentNumber(ctx, p, row.pull_request_url) !== positiveId(p.number)
-          )
-            throw ctx.http.invalidResponse(response, 'PR comment list returned a different parent');
+          collectReviewIds(
+            ctx,
+            p,
+            row,
+            filter === 'diff_comment' || classify(row, ctx.http.provider) === 'other',
+            response,
+            excluded,
+          );
           return { id, kind: classify(row, ctx.http.provider), row, response };
         });
       },
       keyOf: (entry) => `${entry.id}:${entry.kind}`,
     },
   );
+  return { rows, excluded };
 }
 
 /** Typed native rows are authoritative. A sparse row needs positive membership in the ordinary
@@ -169,8 +175,7 @@ export async function pullConversationRows(
   strict = false,
 ): Promise<Row[]> {
   const params = strict ? { ...p, maxPages: MAX_PAGES_LIMIT } : p;
-  const rows = await nativeCommentPages(ctx, params, 'pr_comment', strict);
-  const excluded = new Set(rows.filter((e) => e.kind === 'other').map((e) => e.id));
+  const { rows, excluded } = await nativeCommentPages(ctx, params, 'pr_comment', strict);
   const sparse = rows.find((e) => e.kind === 'unknown');
   if (sparse) {
     if (excluded.size)
@@ -178,8 +183,12 @@ export async function pullConversationRows(
         sparse.response,
         'Mixed untyped comments in the ordinary filter response',
       );
-    const reviews = await nativeCommentPages(ctx, params, 'diff_comment', true);
-    const reviewIds = new Set(reviews.map((e) => e.id));
+    const { rows: reviews, excluded: reviewIds } = await nativeCommentPages(
+      ctx,
+      params,
+      'diff_comment',
+      true,
+    );
     if (reviews.some((e) => e.kind === 'ordinary') || rows.some((e) => reviewIds.has(e.id)))
       throw ctx.http.invalidResponse(
         sparse.response,
@@ -208,14 +217,11 @@ export async function verifyCommentIdentity(
       response,
       'Expected an ordinary PR conversation comment, not a review or line comment',
     );
-  let parent = p.pullNumber;
-  if (present(row.pull_request_url)) {
-    const linked = nativeParentNumber(ctx, p, row.pull_request_url);
-    if (linked === undefined || (parent !== undefined && linked !== parent))
-      throw ctx.http.invalidResponse(response, 'Invalid or conflicting pull_request_url');
-    parent = linked;
-  }
-  if (kind === 'ordinary' && (p.pullNumber === undefined || present(row.pull_request_url))) return;
+  const linked = commentParent(ctx, p, domain, row, response);
+  if (linked !== undefined && p.pullNumber !== undefined && linked !== p.pullNumber)
+    throw ctx.http.invalidResponse(response, 'Conflicting PR parent evidence');
+  const parent = linked ?? p.pullNumber;
+  if (kind === 'ordinary' && (p.pullNumber === undefined || linked !== undefined)) return;
   if (parent !== undefined) {
     const members = await pullConversationRows(ctx, { ...p, number: parent }, true);
     if (members.some((member) => positiveId(member.id) === p.commentId)) return;

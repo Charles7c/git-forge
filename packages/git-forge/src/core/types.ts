@@ -102,6 +102,8 @@ export interface Issue extends ModelIdentity {
    * report `待办的`, so it must not be read as an open/closed signal.
    */
   state_label?: string;
+  /** Verbatim native `issue_state` if supplied, never derived from state_label. */
+  issue_state?: string;
   /**
    * GitHub's `state_reason` (`completed`, `not_planned`, `duplicate`, `reopened`).
    *
@@ -456,6 +458,10 @@ export const PARAM_CAPABILITY_IDS = [
   'repos.listStargazers.timestamps',
   'labels.update.description',
   'pulls.update.state',
+  'issues.update.progressing',
+  'issues.update.stateReason',
+  'issues.update.clearLabels',
+  'issues.update.commaLabel',
 ] as const;
 
 /**
@@ -535,6 +541,26 @@ export interface UpdateIssueParams extends RepoRef {
   labels?: string[];
   milestone?: number;
 }
+
+/** GitHub closure reasons supported as write intents; observed reasons remain open-ended. */
+export type GitHubIssueCloseReason = 'completed' | 'not_planned';
+
+/** Gitee's ordinary update endpoint does not list `rejected`. */
+export type GiteeIssueWriteState = IssueState | 'progressing';
+
+/** Common calls keep accepting a dynamic provider. Native intents require a known provider. */
+export type UpdateIssueInput =
+  | (UpdateIssueParams & { provider: Provider; state_reason?: never })
+  | (Omit<UpdateIssueParams, 'state'> & {
+      provider: 'gitee';
+      state?: GiteeIssueWriteState;
+      state_reason?: never;
+    })
+  | (UpdateIssueParams & {
+      provider: 'github';
+      state: 'closed';
+      state_reason: GitHubIssueCloseReason;
+    });
 
 /** Parameters of `listIssueComments` and `listPullRequestComments`. */
 export interface ListCommentsParams extends RepoRef, ListOptions {

@@ -1,0 +1,65 @@
+# Issue updates for ContiNew Hub / Hub 对接指南
+
+`GitClient.updateIssue` writes platform facts. The SDK defines no board columns. `git_update_issue` is the same operation over MCP; the tool count is unchanged.
+
+SDK 只表达平台事实，不定义看板列。旧的 `updateIssue({ provider, state: 'open' | 'closed', ... })` 继续支持动态 `Provider`。新增导出类型为 `UpdateIssueInput`（含平台的调用联合类型）、`GiteeIssueWriteState`、`GitHubIssueCloseReason`；旧 `IssueState`、`UpdateIssueParams` 和列表筛选没有扩大。
+
+## Examples / 调用示例
+
+```ts
+import type {
+  GitClient,
+  GiteeIssueWriteState,
+  GitHubIssueCloseReason,
+  IssueState,
+  Provider,
+} from '@charles7c/git-forge';
+
+// Pass your configured GitClient and an Issue number obtained from that provider.
+export function moveIssue(git: GitClient, provider: Provider, number: string, state: IssueState) {
+  return git.updateIssue({ provider, owner: 'example', repo: 'demo', number, state });
+}
+
+export function closeGitHub(git: GitClient, number: number, reason: GitHubIssueCloseReason) {
+  return git.updateIssue({
+    provider: 'github',
+    owner: 'example',
+    repo: 'demo',
+    number,
+    state: 'closed',
+    state_reason: reason,
+  });
+}
+
+export function moveGitee(git: GitClient, number: string, state: GiteeIssueWriteState) {
+  return git.updateIssue({ provider: 'gitee', owner: 'example', repo: 'demo', number, state });
+}
+
+// Enumerate repository labels, not the Issue's current labels. Choose exact catalog names.
+export async function closeWithLabels(git: GitClient, number: number, targetNames: string[]) {
+  const ref = { provider: 'github' as const, owner: 'example', repo: 'demo' };
+  const catalog = await git.listLabels({ ...ref, requireComplete: true, maxPages: 100 });
+  if (!targetNames.every((name) => catalog.some((label) => label.name === name))) {
+    throw new Error('Choose existing catalog labels');
+  }
+  return git.updateIssue({ ...ref, number, state: 'closed', labels: targetNames });
+}
+```
+
+## Support matrix / 支持矩阵
+
+| Provider                    | State intent / 可写状态                                                            | Label target in the same PATCH / 同次更新标签                                                                      | Confirmation / Hub 确认字段                                                                                                                                        |
+| --------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| GitHub                      | `open`, `closed`; with `closed` only: `state_reason: 'completed' \| 'not_planned'` | Existing names resolve to ID references. `[]` clears, commas are literal. No label creation or suggestion request. | `number`, `state`, `state_reason` if supplied by GitHub, `labels`; no manufactured `native_state`.                                                                 |
+| Gitee                       | `open`, `progressing`, `closed`. `rejected` is observable only.                    | Nonempty exact names as one comma-separated form field. `[]` and names containing commas refused locally.          | `native_state` carries the raw value. `state` folds `progressing` to `open`, `rejected` to `closed`; `state_label` is display text.                                |
+| AtomGit ordinary repository | `open` → `reopen`; `closed` → `close`. No enterprise workflow or `status` write.   | Same native CSV restrictions, in a JSON request. `labels` is absent on state-only writes.                          | Original `number` (including leading zeros), `native_state`, normalized `state`, actual `labels`; `issue_state`/`state_label` are workflow text, not close status. |
+
+**GitHub close reasons.** [Update an issue](https://docs.github.com/en/rest/issues/issues#update-an-issue) says `state_reason` is ignored unless `state` changes. Closing with a reason sends exactly one PATCH. Changing only the reason on an already closed Issue is not guaranteed; the SDK returns success only if the response confirms the requested facts. It never reopens/recloses or retries a mutation to force the result.
+
+**Gitee / AtomGit.** [Gitee Swagger](https://gitee.com/api/v5/doc_json) and [AtomGit OpenAPI](https://api.atomgit.com/.well-known/openapi.json) specify an owner-scoped PATCH with `repo` and the original Issue number. Gitee uses form data. AtomGit requires JSON `repo` and `title`: if title is omitted, the SDK reads the same number, requires a nonblank title, and sends it unchanged. This is not compare-and-swap: a concurrent title change can race the PATCH. An empty AtomGit success acknowledgement requires a GET of that same Issue; an acknowledgement is never converted into a fictitious Issue.
+
+**Label semantics.** Omit `labels` to leave labels untouched. Supply the **complete target**, never a delta. Nonempty targets require a complete, valid repository label catalog; an unknown exact spelling is `NOT_FOUND` and sends no PATCH. Catalog enumeration uses `listLabels` / `git_list_labels` with `requireComplete: true` (`maxPages` default 10, hard cap 100); budget exhaustion is `PAGINATION_LIMIT`, not absence. GitHub documents replacement and clearing, but silently drops changes without push access. Gitee and AtomGit document CSV names (2–20 characters, no special characters); their Issue PATCH does not promise replacement or clearing. For supported nonempty targets the SDK sends **one** PATCH and compares the actual returned set regardless of order. Retained extra labels, missing labels and missing label evidence are errors, never a replacement success. The SDK never reads existing Issue labels to merge/write them back, or creates/renames a label. Native name-based APIs cannot lock the repository catalog against concurrent renames/deletions.
+
+**错误与并发。** 不支持的平台意图（如 AtomGit `progressing`、Gitee 关闭原因、原生 CSV 空集或含逗号标签）拒绝整次更新；非法输入（如 `rejected`、不带 `closed` 的关闭原因）为 `INVALID_ARGUMENT`。Hub 应以成功返回的 `number/state/native_state/state_reason/labels` 为准；`issue_state` 只在原始回执含该字符串时提供，不能证明 Issue 已关闭。GitHub 不保证已关闭工单能直接换原因；绝不自动重开再关闭。Gitee、AtomGit 不承诺空串清空或非空 CSV 必然全量替换，实际集合不符即 `PROVIDER_ERROR`。未传 `labels` 不发送该字段，不读取并覆写原标签。AtomGit 为满足必填 `title` 的读后写不是原子操作。如 PATCH 后确认失败，远端状态可能已变更：刷新工单核对，不要盲目重试。
+
+These contracts are verified with offline transports, not by modifying hosted Issues. / 验证使用离线回执，不操作线上工单。

@@ -9,6 +9,11 @@
 - Get, update or delete a single Issue comment or PR conversation comment. PR review comments and threads are outside this API. GitHub routes ordinary PR comments through the issue-comment API; Gitee and AtomGit have separate PR comment endpoints.
 - The stdio MCP server exposes the same ten new operations, bringing the total from 29 to 39 tools. Read-only mode permits the new lookups and blocks the new writes.
 
+### Changed
+
+- `updateIssue` / `git_update_issue` support Gitee `progressing` and explicit GitHub close reasons without broadening normalized Issue state. Label updates target existing repository labels, check the actual result, and refuse ambiguous native CSV inputs. See the [Hub contract and compatibility matrix](./docs/issue-updates.md).
+- 工单状态写入按平台区分：Gitee 可写进行中，GitHub 可在关闭时指定原因，AtomGit 保留原编号和标题。未传标签不会清空；目标标签不符不会报告成功。MCP 仍为 39 个工具。
+
 ## 0.2.0 — 2026-11-25
 
 Version 0.2.0 rather than 0.1.1: several results change meaning for existing

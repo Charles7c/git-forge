@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+import {
+  connect,
+  fullConfig,
+  isErrorResult,
+  resultJson,
+  resultText,
+} from './helpers/mcpHarness.js';
+
+describe('Hub existing MCP tools', () => {
+  it.each(['gitee', 'github'] as const)(
+    'forwards %s native state intent and target labels',
+    async (provider) => {
+      const state = provider === 'github' ? 'closed' : 'progressing';
+      const patch = {
+        state,
+        ...(provider === 'github' ? { state_reason: 'not_planned' } : {}),
+        labels: ['bug'],
+      };
+      const fact = {
+        number: 7,
+        title: 'same',
+        state,
+        ...(provider === 'github' ? { state_reason: 'not_planned' } : {}),
+        labels: [{ name: 'bug' }],
+      };
+      const h = await connect(fullConfig(), [
+        { match: '/labels?', responses: [{ body: [{ id: 7, name: 'bug' }] }] },
+        { method: 'PATCH', match: '/issues/7', responses: [{ body: fact }] },
+      ]);
+      try {
+        const res = await h.client.callTool({
+          name: 'git_update_issue',
+          arguments: { provider, owner: 'o', repo: 'r', number: 7, ...patch },
+        });
+        expect(isErrorResult(res), resultText(res)).toBe(false);
+        expect(resultJson(res)).toMatchObject({
+          number: '7',
+          labels: ['bug'],
+          ...(provider === 'github'
+            ? { state_reason: 'not_planned' }
+            : { native_state: 'progressing' }),
+        });
+        expect(h.mock.calls.map((c) => c.method)).toEqual(['GET', 'PATCH']);
+        expect(provider === 'github' ? h.mock.calls[1]!.json : h.mock.calls[1]!.form).toEqual(
+          provider === 'github'
+            ? { state: 'closed', state_reason: 'not_planned', labels: [{ id: 7 }] }
+            : { repo: 'r', state: 'progressing', labels: 'bug' },
+        );
+      } finally {
+        await h.close();
+      }
+    },
+  );
+  it('rejects unsupported native intent and read-only fields without transport', async () => {
+    const h = await connect();
+    try {
+      for (const invalid of [
+        { provider: 'atomgit', state: 'closed', state_reason: 'completed' },
+        { provider: 'gitee', state: 'open', issue_state: 'progressing' },
+      ]) {
+        const res = await h.client.callTool({
+          name: 'git_update_issue',
+          arguments: { ...invalid, owner: 'o', repo: 'r', number: 7 },
+        });
+        expect(isErrorResult(res)).toBe(true);
+      }
+      expect(h.mock.calls).toHaveLength(0);
+    } finally {
+      await h.close();
+    }
+  });
+  it('can request a complete catalog before choosing labels', async () => {
+    const h = await connect(fullConfig(), [
+      { match: '/labels?', responses: [{ body: [{ name: 'bug' }], headers: { total_page: '2' } }] },
+    ]);
+    try {
+      const res = await h.client.callTool({
+        name: 'git_list_labels',
+        arguments: { provider: 'gitee', owner: 'o', repo: 'r', requireComplete: true, maxPages: 1 },
+      });
+      expect(isErrorResult(res)).toBe(true);
+      expect(resultText(res)).toContain('PAGINATION_LIMIT');
+    } finally {
+      await h.close();
+    }
+  });
+});

@@ -16,8 +16,10 @@ import { requireCompleted, requirePullEdits } from '../write-confirmation.js';
  */
 import { deleteResource } from '../delete-resource.js';
 import { commentResource } from '../comment-resource.js';
+import { issueLabelPayload } from '../issue-labels.js';
+import { confirmIssueUpdate } from '../issue-update.js';
 import { selectIssueRows } from '../issues.js';
-import { labelKeyOf, namedLabelPath, requireLabel, selectLabelRows } from '../labels.js';
+import { catalogRows, namedLabelPath, requireLabel } from '../labels.js';
 import { eventKeyOf, sortEventsOldestFirst } from '../events.js';
 import { collectPullRequests, pullFromResponse } from '../pulls.js';
 import type { HttpResponse } from '../../core/http.js';
@@ -106,7 +108,7 @@ import type {
   Release,
   Repository,
   Stargazer,
-  UpdateIssueParams,
+  UpdateIssueInput,
 } from '../../core/types.js';
 
 /** Headers GitHub asks every v3 REST client to send. */
@@ -245,7 +247,8 @@ class GitHubAdapter
     return mapIssue(params.owner, params.repo, response.json);
   }
 
-  async updateIssue(ctx: AdapterCtx, params: WithProvider<UpdateIssueParams>): Promise<Issue> {
+  async updateIssue(ctx: AdapterCtx, params: UpdateIssueInput): Promise<Issue> {
+    const labels = await issueLabelPayload(ctx.http, params, GITHUB_HEADERS);
     const response = await ctx.http.request<unknown>({
       method: 'PATCH',
       path: `${REPO_PATH}/issues/{number}`,
@@ -255,11 +258,12 @@ class GitHubAdapter
         title: params.title,
         body: params.body,
         state: params.state,
-        labels: params.labels,
+        state_reason: params.state_reason,
+        labels,
         milestone: params.milestone,
       },
     });
-    return mapIssue(params.owner, params.repo, response.json);
+    return mapIssue(params.owner, params.repo, confirmIssueUpdate(ctx.http, response, params));
   }
 
   private readonly issueComment = commentResource('issues', mapComment, {
@@ -791,17 +795,7 @@ class GitHubAdapter
   }
 
   async listLabels(ctx: AdapterCtx, params: WithProvider<ListLabelsParams>): Promise<Label[]> {
-    const entries = await collectPages<unknown>(
-      ctx.http,
-      { method: 'GET', path: `${REPO_PATH}/labels`, ...base(params.owner, params.repo) },
-      {
-        maxPages: params.maxPages,
-        requireComplete: params.requireComplete,
-        selectItems: (raw, { response }) =>
-          selectLabelRows(ctx.http, response, params.requireComplete),
-        keyOf: labelKeyOf(),
-      },
-    );
+    const entries = await catalogRows(ctx.http, params, GITHUB_HEADERS);
     return entries.map((entry) => mapLabel(params.owner, params.repo, entry));
   }
 

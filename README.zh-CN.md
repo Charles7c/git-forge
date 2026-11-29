@@ -118,6 +118,8 @@ console.log(label.name, label.color);
 
 `owner` 和 `repo` 各占一个路径段，不支持 `team/subgroup` 形式的嵌套 owner。单条评论的更新和删除会先核验归属；PR 评论详情缺少类型时，可同时传 `commentId` 和 `pullNumber` 核实成员身份。详见[身份核验、标签名称限制与写入回执](./docs/providers.md#identity-checks-and-write-confirmations)。
 
+使用方通过菜单或拖拽更新工单状态时，可参阅 [Hub 对接指南、TS 示例与三平台矩阵](./docs/issue-updates.md)。关闭原因、进行中状态和完整标签目标均按平台能力处理。
+
 ## MCP 客户端接入
 
 下面的命令钉住 `0.3.0`，以便客户端始终启动你选定的版本，而不是 `latest` 解析到的任意版本。用 Node 20 或更高版本附带的 `npx` 启动。`--yes` 用于跳过安装确认，避免 GUI 客户端启动时等待输入。以下配置均开启只读模式。

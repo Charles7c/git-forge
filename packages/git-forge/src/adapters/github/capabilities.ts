@@ -68,6 +68,10 @@ export const paramCapabilities: ParamCapabilityTable = {
   'issues.list.milestoneFilter': 'supported',
   'files.pushFiles.atomic': 'supported',
   'repos.listStargazers.timestamps': 'supported',
+  'issues.update.clearLabels': 'supported',
+  'issues.update.commaLabel': 'supported',
+  'issues.update.progressing': 'unsupported',
+  'issues.update.stateReason': 'supported',
   'pulls.update.state': 'supported',
   'labels.update.description': 'supported',
 };

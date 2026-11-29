@@ -118,6 +118,8 @@ These are git-forge names, not aliases for the [official GitHub MCP server](http
 
 `owner` and `repo` each occupy one path segment; nested owners are not supported. Single-comment writes verify the conversation before sending the mutation. For sparse PR comments use `pullNumber` with `commentId`. See [identity checks, label-name restrictions and write confirmations](./docs/providers.md#identity-checks-and-write-confirmations).
 
+For Issue state transitions, GitHub close reasons and verified same-PATCH label targets, see the [Hub integration guide and support matrix](./docs/issue-updates.md).
+
 ## MCP client setup
 
 The commands below pin `0.3.0` so a client keeps starting the version you chose rather than whatever `latest` resolves to. Use `npx` from Node 20 or newer. `--yes` skips the install prompt so a GUI client can start the server unattended. Both examples start it in read-only mode.

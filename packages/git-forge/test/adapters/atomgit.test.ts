@@ -134,10 +134,14 @@ describe('atomgit adapter issues', () => {
   });
 
   it('translates contract state values into close/reopen', async () => {
-    const issue = await fixture('issue');
+    const issue = (await fixture('issue')) as Record<string, unknown>;
     const { ctx, mock } = buildHarness(atomgitAdapter);
     mock.setRoutes([
-      { match: '/repos/example-org/issues/205', method: 'PATCH', responses: [jsonResponse(issue)] },
+      {
+        match: '/repos/example-org/issues/205',
+        method: 'PATCH',
+        responses: [jsonResponse({ ...issue, title: 't', state: 'closed' })],
+      },
     ]);
 
     await atomgitAdapter.updateIssue(
@@ -153,6 +157,13 @@ describe('atomgit adapter issues', () => {
     expect(mock.calls[0]?.json).toMatchObject({ repo: 'demo-kit', title: 't', state: 'close' });
 
     mock.reset();
+    mock.setRoutes([
+      {
+        match: '/repos/example-org/issues/205',
+        method: 'PATCH',
+        responses: [jsonResponse({ ...issue, title: 't', state: 'open' })],
+      },
+    ]);
     await atomgitAdapter.updateIssue(
       ctx,
       withProvider({
@@ -167,11 +178,15 @@ describe('atomgit adapter issues', () => {
   });
 
   it('backfills title with one extra read when the caller omits it', async () => {
-    const issue = await fixture('issue');
+    const issue = (await fixture('issue')) as Record<string, unknown>;
     const { ctx, mock } = buildHarness(atomgitAdapter);
     mock.setRoutes([
       { match: '/issues/205', method: 'GET', responses: [jsonResponse(issue)] },
-      { match: '/repos/example-org/issues/205', method: 'PATCH', responses: [jsonResponse(issue)] },
+      {
+        match: '/repos/example-org/issues/205',
+        method: 'PATCH',
+        responses: [jsonResponse({ ...issue, state: 'closed' })],
+      },
     ]);
 
     await atomgitAdapter.updateIssue(

@@ -19,8 +19,10 @@ import { requireCompleted, requirePullEdits } from '../write-confirmation.js';
 import { deleteResource } from '../delete-resource.js';
 import { pullConversationRows } from '../comment-identity.js';
 import { commentResource } from '../comment-resource.js';
+import { issueLabelPayload } from '../issue-labels.js';
+import { confirmIssueUpdate } from '../issue-update.js';
 import { selectIssueRows } from '../issues.js';
-import { labelKeyOf, namedLabelPath, requireLabel, selectLabelRows } from '../labels.js';
+import { catalogRows, namedLabelPath, requireLabel } from '../labels.js';
 import { sortEventsOldestFirst } from '../events.js';
 import { collectPullRequests, pullFromResponse } from '../pulls.js';
 import type { HttpResponse } from '../../core/http.js';
@@ -104,7 +106,7 @@ import type {
   PullRequest,
   Release,
   Repository,
-  UpdateIssueParams,
+  UpdateIssueInput,
 } from '../../core/types.js';
 
 /** The two platform states folded into the contract's `open`. */
@@ -230,9 +232,11 @@ class GiteeAdapter
     return mapIssue(params.owner, params.repo, response.json);
   }
 
-  async updateIssue(ctx: AdapterCtx, params: WithProvider<UpdateIssueParams>): Promise<Issue> {
+  async updateIssue(ctx: AdapterCtx, params: UpdateIssueInput): Promise<Issue> {
+    const labels = await issueLabelPayload(ctx.http, params);
     const response = await ctx.http.request<unknown>({
       method: 'PATCH',
+      paramsIn: 'form',
       path: '/repos/{owner}/issues/{number}',
       pathParams: { owner: params.owner, number: String(params.number) },
       body: {
@@ -240,11 +244,11 @@ class GiteeAdapter
         title: params.title,
         body: params.body,
         state: params.state,
-        labels: joinLabels(params.labels),
+        labels,
         milestone: params.milestone,
       },
     });
-    return mapIssue(params.owner, params.repo, response.json);
+    return mapIssue(params.owner, params.repo, confirmIssueUpdate(ctx.http, response, params));
   }
 
   private readonly issueComment = commentResource('issues', mapComment, { paramsIn: 'form' });
@@ -710,21 +714,7 @@ class GiteeAdapter
   }
 
   async listLabels(ctx: AdapterCtx, params: WithProvider<ListLabelsParams>): Promise<Label[]> {
-    const entries = await collectPages<unknown>(
-      ctx.http,
-      {
-        method: 'GET',
-        path: `${REPO_PATH}/labels`,
-        pathParams: repoParams(params.owner, params.repo),
-      },
-      {
-        maxPages: params.maxPages,
-        requireComplete: params.requireComplete,
-        selectItems: (raw, { response }) =>
-          selectLabelRows(ctx.http, response, params.requireComplete),
-        keyOf: labelKeyOf(),
-      },
-    );
+    const entries = await catalogRows(ctx.http, params);
     return entries.map((entry) => mapLabel(params.owner, params.repo, entry));
   }
 

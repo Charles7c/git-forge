@@ -186,13 +186,14 @@ describe('gitee adapter issues', () => {
   });
 
   it('updates an issue through the owner-scoped path', async () => {
-    const issue = await fixture('issue');
+    const issue = (await fixture('issue')) as Record<string, unknown>;
     const { ctx, mock } = buildHarness(giteeAdapter);
     mock.setRoutes([
+      { match: '/labels?', method: 'GET', responses: [jsonResponse([{ name: 'bug' }])] },
       {
         match: '/repos/example-org/issues/IEXA01',
         method: 'PATCH',
-        responses: [jsonResponse(issue)],
+        responses: [jsonResponse({ ...issue, state: 'closed', labels: [{ name: 'bug' }] })],
       },
     ]);
 
@@ -207,8 +208,8 @@ describe('gitee adapter issues', () => {
       }),
     );
 
-    expect(mock.calls[0]?.url).toBe('https://gitee.com/api/v5/repos/example-org/issues/IEXA01');
-    expect(mock.calls[0]?.json).toMatchObject({ repo: 'demo-kit', state: 'closed', labels: 'bug' });
+    expect(mock.calls[1]?.url).toBe('https://gitee.com/api/v5/repos/example-org/issues/IEXA01');
+    expect(mock.calls[1]?.form).toMatchObject({ repo: 'demo-kit', state: 'closed', labels: 'bug' });
   });
 
   it('falls back to the parent issue URL for comment html_url', async () => {

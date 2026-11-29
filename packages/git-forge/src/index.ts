@@ -86,6 +86,9 @@ export {
   type RepositoryVisibility,
   type Stargazer,
   type UpdateIssueParams,
+  type UpdateIssueInput,
+  type GiteeIssueWriteState,
+  type GitHubIssueCloseReason,
   type UserRef,
 } from './core/types.js';
 
