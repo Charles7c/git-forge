@@ -60,7 +60,7 @@ Tokens are sent in `Authorization: Bearer`, not query strings. Configure only th
 
 | Domain and operation                                                  | GitHub | Gitee  | AtomGit |
 | --------------------------------------------------------------------- | ------ | ------ | ------- |
-| Issues: list, get, create, update, search within one repo (workspace) | Yes    | Yes    | Yes     |
+| Issues: list, get, create, update, search within one repo             | Yes    | Yes    | Yes     |
 | Issue label events (labeled / unlabeled / unknown)                    | Yes    | Yes    | Yes     |
 | Pull requests: list, get, create, update, merge                       | Yes    | Yes    | Yes     |
 | Issue and PR conversation comments: list, get, create, update, delete | Yes    | Yes    | Yes     |
@@ -100,7 +100,7 @@ Use `ensureLabel` when you want a label to exist without changing one that's alr
 
 ### MCP tools
 
-The npm release `0.3.0` exposes **39 tools**. This workspace exposes **40**: it adds `git_search_issues` (`GitClient.searchIssues` in the SDK). Pass `provider`, `owner`, `repo` and a plain `query` such as `缓存 timeout`; this searches all Issue states, not PRs. See the [provider search contracts](./docs/providers.md#repository-issue-search) for matching and limits. Use the `git_` prefix on every name below (for example, `git_get_label`). SDK helpers such as `bulk` and `capabilities` are not MCP tools.
+Version `0.4.0` exposes **40 tools**, up from **39** in `0.3.0`. The added tool is `git_search_issues` (`GitClient.searchIssues` in the SDK). Pass `provider`, `owner`, `repo` and a plain `query` such as `缓存 timeout`; this searches all Issue states, not PRs. See the [provider search contracts](./docs/providers.md#repository-issue-search) for matching and limits. Use the `git_` prefix on every name below (for example, `git_get_label`). SDK helpers such as `bulk` and `capabilities` are not MCP tools.
 
 | Domain                       | git-forge tools (prefix omitted)                                                                                                                      |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |

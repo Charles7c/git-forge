@@ -130,7 +130,7 @@ it.each(['GITKIT_READONLY', 'GIT_FORGE_READONLY'])(
             }),
           ).toMatchObject({
             protocolVersion: '2025-03-26',
-            serverInfo: { name: 'git-forge-mcp', version: '0.3.0' },
+            serverInfo: { name: 'git-forge-mcp', version: '0.4.0' },
           });
           send({ method: 'notifications/initialized' });
           const names = (await call('tools/list', {})).tools?.map(({ name }) => name);

@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
-- Search Issues across all states in one repository with plain keywords (`searchIssues`, `issues.search`, `git_search_issues`). Uses native search on all three providers, refuses incomplete results and runs in read-only mode. The workspace exposes 40 MCP tools; npm `0.3.0` exposes 39.
+### Added
+
+- Search Issues across all states in one repository with plain keywords (`searchIssues`, `issues.search`, `git_search_issues`). Uses native search on all three providers, refuses incomplete results and runs in read-only mode. `0.4.0` exposes 40 MCP tools, up from 39 in `0.3.0`.
+- Maintainers can manually start the [npm release workflow](./CONTRIBUTING.md#release-the-sdk-and-mcp-packages) to rehearse packaging both packages without publishing. Publishing requires a separate run with publishing explicitly enabled; pushes and tags do not publish either package.
 
 ## 0.3.0
 
