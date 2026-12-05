@@ -29,7 +29,7 @@ const PULL_FIXTURE = [
 ];
 
 describe('parameter capability table', () => {
-  it('declares exactly the eleven documented parameter capabilities', () => {
+  it('declares exactly the documented parameter capabilities', () => {
     expect([...PARAM_CAPABILITY_IDS]).toEqual([
       'pulls.list.headFilter',
       'pulls.list.milestoneFilter',
@@ -40,6 +40,7 @@ describe('parameter capability table', () => {
       'pulls.update.state',
       'issues.update.progressing',
       'issues.update.stateReason',
+      'issues.update.status',
       'issues.update.clearLabels',
       'issues.update.commaLabel',
     ]);

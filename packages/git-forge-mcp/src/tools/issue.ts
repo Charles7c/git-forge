@@ -149,7 +149,8 @@ export function registerIssueTools(server: McpServer, ctx: ToolContext): void {
         {
           summary:
             'Updates an issue. Omitted fields are left untouched; AtomGit receives its ' +
-            '`close`/`reopen` state vocabulary instead of open/closed.',
+            '`close`/`reopen` state vocabulary instead of open/closed. On GitHub, set planning ' +
+            '`status` by its exact display name and omit both `state` and `state_reason`.',
           platforms: platformSummary(snapshot, 'issues.update'),
           notes: [WRITE_NOTE],
           writes: true,
@@ -171,6 +172,11 @@ export function registerIssueTools(server: McpServer, ctx: ToolContext): void {
           .describe(
             'GitHub only, with state: closed; ignored upstream without a state transition.',
           ),
+        status: z
+          .string()
+          .regex(/\S/, 'Planning status must contain a non-whitespace character.')
+          .optional()
+          .describe('GitHub only: exact planning status display name, not its category or ID.'),
         labels: labelsSchema.describe(
           'Full target set of existing repository labels; omit to leave untouched. Only GitHub can clear with [].',
         ),

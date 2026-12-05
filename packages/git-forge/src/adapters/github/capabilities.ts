@@ -73,6 +73,7 @@ export const paramCapabilities: ParamCapabilityTable = {
   'issues.update.commaLabel': 'supported',
   'issues.update.progressing': 'unsupported',
   'issues.update.stateReason': 'supported',
+  'issues.update.status': 'supported',
   'pulls.update.state': 'supported',
   'labels.update.description': 'supported',
 };

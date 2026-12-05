@@ -129,6 +129,20 @@ describe('tools/list', () => {
     expect(schema?.properties?.query).toMatchObject({ type: 'string', minLength: 1 });
   });
 
+  it('advertises planning status as an optional display name on git_update_issue', async () => {
+    harness = await connect();
+    const { tools } = await harness.client.listTools();
+    const update = tools.find((tool) => tool.name === 'git_update_issue');
+    const status = update?.inputSchema.properties?.status;
+    expect(status).toHaveProperty('type', 'string');
+    expect(status).toHaveProperty(
+      'description',
+      expect.stringMatching(/GitHub only.*display name/),
+    );
+    expect(update?.inputSchema.required).not.toContain('status');
+    expect(update?.description).toContain('omit both `state` and `state_reason`');
+  });
+
   it('accepts a string or a number for an issue id on the issue tools', async () => {
     harness = await connect();
     const { tools } = await harness.client.listTools();

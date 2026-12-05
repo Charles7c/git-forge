@@ -175,7 +175,7 @@ describe('WRITE_CAPABILITIES', () => {
 });
 
 describe('PARAM_CAPABILITY_IDS', () => {
-  it('has exactly the eleven documented entries', () => {
+  it('has exactly the documented entries', () => {
     expect([...PARAM_CAPABILITY_IDS].sort()).toEqual(
       [
         'pulls.list.headFilter',
@@ -187,6 +187,7 @@ describe('PARAM_CAPABILITY_IDS', () => {
         'pulls.update.state',
         'issues.update.progressing',
         'issues.update.stateReason',
+        'issues.update.status',
         'issues.update.clearLabels',
         'issues.update.commaLabel',
       ].sort(),
@@ -202,7 +203,7 @@ describe('PARAM_CAPABILITY_IDS', () => {
 
   it('has a compile-time type matching the runtime list', () => {
     const ids: ParamCapabilityId[] = [...PARAM_CAPABILITY_IDS];
-    expect(ids).toHaveLength(11);
+    expect(ids).toHaveLength(12);
   });
 });
 

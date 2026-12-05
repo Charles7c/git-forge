@@ -17,6 +17,8 @@ export async function issueLabelPayload(
     throw unsupportedCapabilityError(http.provider, 'issues.update.progressing');
   if (p.state_reason !== undefined && http.provider !== 'github')
     throw unsupportedCapabilityError(http.provider, 'issues.update.stateReason');
+  if (p.status !== undefined && http.provider !== 'github')
+    throw unsupportedCapabilityError(http.provider, 'issues.update.status');
   const labels = p.labels;
   if (labels === undefined) return undefined;
   if (labels.length === 0) {

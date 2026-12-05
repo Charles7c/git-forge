@@ -75,6 +75,16 @@ export interface UserRef {
  */
 export type RepositoryVisibility = 'public' | 'private' | 'internal' | 'unknown';
 
+/** GitHub planning status, independent of the binary issue state. */
+export interface IssueStatus {
+  /** Platform ID, preserving its source type (REST number or GraphQL node ID). */
+  id: number | string;
+  /** Customizable display name, not a workflow key. */
+  name: string;
+  /** Stable key for workflow decisions. GitHub may add new categories. */
+  category: string;
+}
+
 /** An issue, normalized across the three platforms. */
 export interface Issue extends ModelIdentity {
   /** Platform-native issue number as text, including codes and leading zeroes. */
@@ -83,6 +93,8 @@ export interface Issue extends ModelIdentity {
   number_as_number?: number;
   title: string;
   state: IssueState;
+  /** GitHub planning status; null when explicitly unset, omitted when not reported. */
+  status?: IssueStatus | null;
   /**
    * The platform's own state string, unmodified.
    *
@@ -461,6 +473,7 @@ export const PARAM_CAPABILITY_IDS = [
   'pulls.update.state',
   'issues.update.progressing',
   'issues.update.stateReason',
+  'issues.update.status',
   'issues.update.clearLabels',
   'issues.update.commaLabel',
 ] as const;
@@ -557,16 +570,25 @@ export type GiteeIssueWriteState = IssueState | 'progressing';
 
 /** Common calls keep accepting a dynamic provider. Native intents require a known provider. */
 export type UpdateIssueInput =
-  | (UpdateIssueParams & { provider: Provider; state_reason?: never })
+  | (UpdateIssueParams & { provider: Provider; state_reason?: never; status?: never })
   | (Omit<UpdateIssueParams, 'state'> & {
       provider: 'gitee';
       state?: GiteeIssueWriteState;
       state_reason?: never;
+      status?: never;
     })
   | (UpdateIssueParams & {
       provider: 'github';
       state: 'closed';
       state_reason: GitHubIssueCloseReason;
+      status?: never;
+    })
+  | (UpdateIssueParams & {
+      provider: 'github';
+      /** Exact planning status display name. GitHub determines the state and reason. */
+      status?: string;
+      state?: never;
+      state_reason?: never;
     });
 
 /** Parameters of `listIssueComments` and `listPullRequestComments`. */

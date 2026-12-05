@@ -58,6 +58,45 @@ describe('Hub state-only Issue updates', () => {
     ).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
     expect(mock.calls.map((c) => c.method)).toEqual(['GET', 'PATCH']);
   });
+  it('sends only the GitHub planning status name and returns the platform-derived facts', async () => {
+    const status = { id: 27, name: 'Shipped to users', category: 'completed' };
+    const { client, mock } = buildClient({}, [
+      githubIssueRoute(7),
+      {
+        match: path(false, 7),
+        method: 'PATCH',
+        responses: [jsonResponse({ ...raw(7, 'closed'), state_reason: 'completed', status })],
+      },
+    ]);
+    const result = await client.updateIssue({ ...github, status: status.name });
+    expect(mock.calls.map((c) => [c.method, c.json])).toEqual([
+      ['GET', undefined],
+      ['PATCH', { status: 'Shipped to users' }],
+    ]);
+    expect(result).toMatchObject({ state: 'closed', state_reason: 'completed', status });
+    expect(result).not.toHaveProperty('native_state');
+  });
+  it.each([
+    undefined,
+    null,
+    'In progress',
+    { id: 3, category: 'started', name: 'Todo' },
+    { id: 3, name: 'In progress' },
+    { name: 'In progress', category: 'started' },
+  ])('refuses unconfirmed planning status %j without replaying the PATCH', async (status) => {
+    const { client, mock } = buildClient({}, [
+      githubIssueRoute(7),
+      {
+        match: path(false, 7),
+        method: 'PATCH',
+        responses: [jsonResponse({ ...raw(7, 'open'), status })],
+      },
+    ]);
+    await expect(client.updateIssue({ ...github, status: 'In progress' })).rejects.toMatchObject({
+      code: 'PROVIDER_ERROR',
+    });
+    expect(mock.calls.map((c) => c.method)).toEqual(['GET', 'PATCH']);
+  });
   it('submits native Gitee progressing and returns native facts, not a board column', async () => {
     const { client, mock } = buildClient({}, [
       {
@@ -134,6 +173,13 @@ describe('Hub state-only Issue updates', () => {
     [{ ...github, state: 'open', state_reason: 'completed' }, 'INVALID_ARGUMENT'],
     [{ ...github, state_reason: 'completed' }, 'INVALID_ARGUMENT'],
     [{ ...gitee, state: 'rejected' }, 'INVALID_ARGUMENT'],
+    [{ ...gitee, status: 'In progress' }, 'UNSUPPORTED_ON_PROVIDER'],
+    [{ ...atomgit, status: 'In progress' }, 'UNSUPPORTED_ON_PROVIDER'],
+    [{ ...github, status: 'Done', state: 'open' }, 'INVALID_ARGUMENT'],
+    [{ ...github, status: 'In review', state_reason: 'completed' }, 'INVALID_ARGUMENT'],
+    [{ ...github, status: '   ' }, 'INVALID_ARGUMENT'],
+    [{ ...github, status: null }, 'INVALID_ARGUMENT'],
+    [{ ...github, status: { category: 'planned' } }, 'INVALID_ARGUMENT'],
   ] as const)('refuses invalid platform state combinations without traffic', async (args, code) => {
     const { client, mock } = buildClient();
     await expect(js(client, args)).rejects.toMatchObject({ code });

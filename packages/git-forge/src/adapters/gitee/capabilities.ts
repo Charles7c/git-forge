@@ -79,6 +79,7 @@ export const paramCapabilities: ParamCapabilityTable = {
   'issues.update.commaLabel': 'unsupported',
   'issues.update.progressing': 'supported',
   'issues.update.stateReason': 'unsupported',
+  'issues.update.status': 'unsupported',
   'pulls.update.state': 'supported',
   'labels.update.description': 'unsupported',
   'repos.listStargazers.timestamps': 'unsupported',

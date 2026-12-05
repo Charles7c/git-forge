@@ -277,11 +277,12 @@ class GitHubAdapter
         body: params.body,
         state: params.state,
         state_reason: params.state_reason,
+        status: params.status,
         labels,
         milestone: params.milestone,
       },
     });
-    return mapIssue(
+    const issue = mapIssue(
       params.owner,
       params.repo,
       confirmIssueUpdate(ctx, response, params, {
@@ -289,6 +290,12 @@ class GitHubAdapter
         labelIds: Array.isArray(labels) ? labels : undefined,
       }),
     );
+    if (params.status !== undefined && issue.status?.name !== params.status)
+      throw ctx.http.invalidResponse(
+        response,
+        'Issue response did not confirm the requested planning status',
+      );
+    return issue;
   }
 
   private readonly issueComment = commentResource('issues', mapComment, {

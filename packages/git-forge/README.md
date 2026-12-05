@@ -24,6 +24,12 @@ const label = await git.getLabel({
 console.log(label.name, label.color);
 ```
 
+### GitHub Issue planning status
+
+`listIssues` and `getIssue` expose GitHub's `status` separately from `state` and `state_reason`. Use `status.category` for workflow decisions; new keys pass through unchanged. The display `name` is customizable. An Issue with no status set can omit the key; an explicit `null` stays `null`. Neither means Backlog.
+
+To update it, pass the exact display name: `git.updateIssue({ provider: 'github', owner, repo, number, status: 'In progress' })`. Omit `state` and `state_reason`: GitHub determines them, and the SDK returns the confirmed planning status alongside the actual state. Gitee and AtomGit do not expose planning status.
+
 ### Try a label write
 
 Use this example only in a disposable repository: it creates a label, renames it, then deletes it by the new name. Save it in a separate `.mjs` file, with `GITEE_TOKEN` (write permission), `FORGE_OWNER` and `FORGE_REPO` set. It generates its own label name rather than reusing `FORGE_LABEL`.

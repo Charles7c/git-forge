@@ -55,6 +55,7 @@ export {
   type IssueEvent,
   type IssueEventType,
   type IssueState,
+  type IssueStatus,
   type Label,
   type ListBranchesParams,
   type ListCommitsParams,

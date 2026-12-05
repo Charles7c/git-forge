@@ -1,10 +1,76 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
-import { PROVIDERS } from '../../src/index.js';
-import { buildClient } from '../helpers/clientHarness.js';
+import { PROVIDERS, type IssueStatus } from '../../src/index.js';
+import { buildClient, REPO } from '../helpers/clientHarness.js';
 import { expectError, expectNoHttp } from '../helpers/expectError.js';
-import { REPO } from '../helpers/clientHarness.js';
 import { contractRoutes, loadFixtures } from './contractContext.js';
+
+describe('Issue planning status reads', () => {
+  const status = { id: 42, name: 'In progress', category: 'started' };
+  const custom = { id: 'IS_0042', name: '  Révision  ', category: 'future_category' };
+
+  it.each(['listIssues', 'getIssue'] as const)(
+    'preserves planning status in GitHub %s',
+    async (method) => {
+      const rows = [
+        { number: 1, state: 'open', status: { ...status, color: 'blue' } },
+        { number: 2, state: 'closed', state_reason: 'completed', status: custom },
+        { number: 3, state: 'open', status: null },
+        { number: 4, state: 'open' },
+        { number: 5, state: 'open', status: { name: 'Backlog' } },
+      ];
+      const { client } = buildClient({}, [
+        { method: 'GET', match: /\/issues\?/, responses: [{ body: rows }] },
+        ...rows.map((row) => ({
+          method: 'GET',
+          match: `/issues/${row.number}`,
+          responses: [{ body: row }],
+        })),
+      ]);
+      const ref = { provider: 'github' as const, ...REPO };
+      const issues =
+        method === 'listIssues'
+          ? await client.listIssues({ ...ref, state: 'all' })
+          : await Promise.all(rows.map(({ number }) => client.getIssue({ ...ref, number })));
+      expect(issues).toHaveLength(5);
+      expectTypeOf(issues[0]!.status).toEqualTypeOf<IssueStatus | null | undefined>();
+      expect(issues[0]!.status).toStrictEqual(status);
+      expect(issues[0]).not.toHaveProperty('native_state');
+      expect(issues[1]).toMatchObject({
+        state: 'closed',
+        state_reason: 'completed',
+        status: custom,
+      });
+      expect(issues[2]).toHaveProperty('status', null);
+      expect(issues[3]).not.toHaveProperty('status');
+      expect(issues[4]).not.toHaveProperty('status');
+    },
+  );
+
+  it.each(['gitee', 'atomgit'] as const)(
+    'keeps %s native workflow fields without a planning status',
+    async (provider) => {
+      const state = provider === 'gitee' ? 'progressing' : 'opened';
+      const row = { number: '7', state, issue_state: '进行中', status };
+      const { client } = buildClient({}, [
+        { method: 'GET', match: /\/issues\?/, responses: [{ body: [row] }] },
+        { method: 'GET', match: '/issues/7', responses: [{ body: row }] },
+      ]);
+      const listed = await client.listIssues({ provider, ...REPO, state: 'all' });
+      const detail = await client.getIssue({ provider, ...REPO, number: '7' });
+      expect(listed).toHaveLength(1);
+      for (const issue of [...listed, detail]) {
+        expect(issue).toMatchObject({
+          state: 'open',
+          native_state: state,
+          state_label: '进行中',
+          issue_state: '进行中',
+        });
+        expect(issue).not.toHaveProperty('status');
+      }
+    },
+  );
+});
 
 /**
  * Issue domain contract.

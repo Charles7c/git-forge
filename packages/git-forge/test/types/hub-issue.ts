@@ -26,6 +26,13 @@ export function hubUpdates(
     state_reason: reason,
   };
   void client.updateIssue(enriched);
+  void client.updateIssue({ ...ref, provider: 'github', status: 'In review', labels: [] });
+  // @ts-expect-error Planning status requires a known GitHub provider.
+  void client.updateIssue({ ...ref, provider, status: 'Todo' });
+  // @ts-expect-error GitHub derives state from planning status.
+  void client.updateIssue({ ...ref, provider: 'github', status: 'Done', state: 'open' });
+  // @ts-expect-error A status write cannot also specify a closure reason.
+  void client.updateIssue({ ...enriched, status: 'Done' });
   void client.updateIssue({ ...ref, provider: 'gitee', state: native });
   // @ts-expect-error A dynamic provider cannot promise Gitee state semantics.
   void client.updateIssue({ ...ref, provider, state: 'progressing' });

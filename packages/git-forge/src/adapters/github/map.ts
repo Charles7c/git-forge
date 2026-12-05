@@ -209,6 +209,23 @@ export function isPullRequestEntry(raw: unknown): boolean {
 /* Models                                                                     */
 /* -------------------------------------------------------------------------- */
 
+/** Read nonblank planning-status fields without modifying their wire values. */
+function statusText(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim().length > 0 ? value : undefined;
+}
+
+/** Project only complete planning statuses; explicit null is distinct from no evidence. */
+function mapIssueStatus(raw: unknown): Issue['status'] {
+  if (raw === null) return null;
+  const record = asRecord(raw);
+  const id = num(record.id) ?? statusText(record.id);
+  const name = statusText(record.name);
+  const category = statusText(record.category);
+  return id !== undefined && name !== undefined && category !== undefined
+    ? { id, name, category }
+    : undefined;
+}
+
 /** Maps one GitHub issue (or list entry) to the unified model. */
 export function mapIssue(owner: string, repo: string, raw: unknown): Issue {
   const record = asRecord(raw);
@@ -251,6 +268,10 @@ export function mapIssue(owner: string, repo: string, raw: unknown): Issue {
   const stateReason = str(record.state_reason);
   if (stateReason !== undefined) {
     issue.state_reason = stateReason;
+  }
+  const status = mapIssueStatus(record.status);
+  if (status !== undefined) {
+    issue.status = status;
   }
   return issue;
 }

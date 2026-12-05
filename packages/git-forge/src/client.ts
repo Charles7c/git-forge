@@ -350,6 +350,12 @@ function validateUpdateIssue(params: UpdateIssueInput): void {
   assertOptionalString('body', params.body);
   assertOptionalOneOf('state', params.state, ['open', 'closed', 'progressing']);
   assertOptionalOneOf('state_reason', params.state_reason, ['completed', 'not_planned']);
+  assertOptionalNonEmpty('status', params.status);
+  if (
+    params.status !== undefined &&
+    (params.state !== undefined || params.state_reason !== undefined)
+  )
+    throw invalidArgumentError('Specify planning status without state or state_reason');
   if (params.state_reason !== undefined && params.state !== 'closed')
     throw invalidArgumentError('Specify state: closed together with state_reason');
   for (const k of Object.keys(params))
@@ -364,6 +370,7 @@ function validateUpdateIssue(params: UpdateIssueInput): void {
         'labels',
         'state',
         'state_reason',
+        'status',
         'milestone',
       ].includes(k)
     )
@@ -657,6 +664,7 @@ export class GitClient {
         if (p.state === 'progressing') this.assertParamCapability(ctx, 'issues.update.progressing');
         if (p.state_reason !== undefined)
           this.assertParamCapability(ctx, 'issues.update.stateReason');
+        if (p.status !== undefined) this.assertParamCapability(ctx, 'issues.update.status');
       },
     );
   }
